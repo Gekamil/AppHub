@@ -30,16 +30,14 @@ function Login({ onDone }) {
     if (mode === 'register' && !name.trim()) return setErr('Escribe tu nombre')
     setBusy(true)
     try {
-      if (mode === 'login') await loginUser(email, pass)
-      else {
-        await registerUser(email, pass, name.trim())
-        if (isGuestUser(getCurrentUser())) await loginUser(email, pass)
-      }
+      const cleanEmail = email.trim().toLowerCase()
+      const nextUser = mode === 'login'
+        ? await loginUser(cleanEmail, pass)
+        : await registerUser(cleanEmail, pass, name.trim())
       localStorage.removeItem(GUEST_FLAG)
-      onDone(getCurrentUser())
+      onDone(nextUser || getCurrentUser())
     } catch (ex) {
       setErr(ex?.message || 'No se pudo completar. Inténtalo de nuevo.')
-    } finally {
       setBusy(false)
     }
   }

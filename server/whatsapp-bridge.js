@@ -3142,11 +3142,13 @@ export function handleBaileysApiRoute(req, res) {
         const cleanEmail = email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
         const existing = cloudAccountsMap[cleanEmail] || {}
 
-        // Fusión inteligente: preservar datos y fusionar tareas por ID
+        // Sincronizacion inteligente: permitir reemplazo completo tras borrados locales o fusion parcial (ej. bot WhatsApp)
         let mergedTasks = existing.tasks || []
         if (Array.isArray(payload.tasks)) {
           const taskMap = new Map()
-          mergedTasks.forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
+          if (payload.replaceTasks !== true) {
+            mergedTasks.forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
+          }
           payload.tasks.forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
           mergedTasks = Array.from(taskMap.values())
         }
@@ -3155,6 +3157,7 @@ export function handleBaileysApiRoute(req, res) {
         let mergedRoles = payload.roles || payload.categories || existing.roles || existing.categories || null
         let mergedCategories = mergedRoles
         let mergedNotes = payload.notes || existing.notes || null
+        let mergedHubPrefs = payload.hubPrefs !== undefined ? payload.hubPrefs : (existing.hubPrefs || null)
 
         const updatedUser = {
           ...existing,
@@ -3167,6 +3170,7 @@ export function handleBaileysApiRoute(req, res) {
           roles: mergedRoles,
           categories: mergedCategories,
           notes: mergedNotes,
+          ...(mergedHubPrefs ? { hubPrefs: mergedHubPrefs } : {}),
           updatedAt: new Date().toISOString(),
         }
 
@@ -3352,6 +3356,41 @@ export function handleBaileysApiRoute(req, res) {
         res.statusCode = 404
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
+      } catch (e) {
+        res.statusCode = 500
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ error: e.message }))
+      }
+    })
+    return true
+  }
+
+  // Eliminacion de cuenta en servidor Render y Firestore
+  if (pathname === '/api/auth/delete' && req.method === 'POST') {
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', async () => {
+      try {
+        const { email } = JSON.parse(body || '{}')
+        if (!email) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'Falta email' }))
+          return
+        }
+        const cleanEmail = email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
+        delete cloudAccountsMap[cleanEmail]
+        saveCloudAccountsStore(cloudAccountsMap)
+        try {
+          const db = await getBridgeFirestore()
+          if (db) {
+            const { doc, deleteDoc } = await import('firebase/firestore')
+            await deleteDoc(doc(db, 'shared_calendars', `account_${cleanEmail}`)).catch(() => {})
+          }
+        } catch (e) {}
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ success: true }))
       } catch (e) {
         res.statusCode = 500
         res.setHeader('Content-Type', 'application/json')

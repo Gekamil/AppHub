@@ -142,4 +142,65 @@ describe('StudentHub Redesign: Input Focus, Sync Reset & Calendario Upgrades', (
       assert.strictEqual(/[\u{1F300}-\u{1FAFF}]/u.test(txt), false, `Found emoji in ${file}`)
     }
   })
+
+  it('Tu dia rail height and blocks are taller cleanly', () => {
+    const css = fs.readFileSync(path.join(root, 'src/hub/hub.css'), 'utf8')
+    const engineSrc = fs.readFileSync(path.join(root, 'src/hub/engine.js'), 'utf8')
+    assert.match(css, /\.blk\{position:absolute;height:84px;/)
+    assert.match(css, /\.blk\{height:72px;border-radius:14px/)
+    assert.match(engineSrc, /\(desk\(\)\?42:44\)\+Math\.max\(1,lanes\.length\)\*\(desk\(\)\?84:96\)/)
+  })
+
+  it('Account isolation, duplicate email password guard, logout cleanup, and Render sync deletion contract hold', async () => {
+    const store = setupBrowserGlobals()
+    global.CustomEvent = class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail } }
+    global.Event = class Event { constructor(type) { this.type = type } }
+    const origFetch = global.fetch
+    global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) })
+
+    try {
+      const vite = await getVite()
+      const fb = await vite.ssrLoadModule('/src/services/firebase.js')
+
+      // Two local accounts must remain isolated even if app_global_tasks has data from user A
+      store.set('studenthub_accounts_database', JSON.stringify([
+        { uid: 'user-a', email: 'a@example.com', password: 'secretA', displayName: 'User A', tasks: [{ id: 't-a', title: 'Task A' }] },
+        { uid: 'user-b', email: 'b@example.com', password: 'secretB', displayName: 'User B', tasks: [] },
+      ]))
+      store.set('app_global_tasks', JSON.stringify([{ id: 't-a', title: 'Task A' }]))
+      store.set('app_shared_roles', JSON.stringify([{ id: 'custom', name: 'Custom' }]))
+
+      const accounts = fb.getAllAccounts()
+      const accB = accounts.find((a) => a.email === 'b@example.com')
+      assert.strictEqual(accB.tasks.length, 0, 'Account B must never inherit app_global_tasks from Account A')
+
+      // Duplicate registration with wrong password must reject instead of overwriting password
+      await assert.rejects(
+        () => fb.registerUser('a@example.com', 'wrongpass', 'Attacker'),
+        /Ya existe una cuenta registrada con ese correo/
+      )
+
+      // Wrong password on loginUser must reject
+      await assert.rejects(
+        () => fb.loginUser('a@example.com', 'wrongpass'),
+        /Contraseña incorrecta/
+      )
+
+      // Successful loginUser loads User A and clears on logoutUser
+      const loggedA = await fb.loginUser('a@example.com', 'secretA')
+      assert.strictEqual(loggedA.email, 'a@example.com')
+      assert.strictEqual(store.get('studenthub_is_authenticated'), 'true')
+
+      await fb.logoutUser()
+      assert.strictEqual(store.get('studenthub_is_authenticated'), 'false')
+      assert.strictEqual(store.has('app_global_tasks'), false)
+      assert.strictEqual(store.has('app_shared_roles'), false)
+
+      const bridgeSrc = fs.readFileSync(path.join(root, 'server/whatsapp-bridge.js'), 'utf8')
+      assert.match(bridgeSrc, /payload\.replaceTasks !== true/)
+      assert.match(bridgeSrc, /pathname === '\/api\/auth\/delete'/)
+    } finally {
+      global.fetch = origFetch
+    }
+  })
 })

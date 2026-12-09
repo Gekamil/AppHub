@@ -97,7 +97,7 @@ html.dark .bg2 .ton{background:var(--c2)}
 .track{position:relative;height:100%}
 .hr{position:absolute;top:0;bottom:6px;border-left:1px dashed var(--olv)}
 .hr span{position:absolute;top:0;left:6px;font-size:13px;color:var(--onv);font-variant-numeric:tabular-nums}
-.blk{position:absolute;height:72px;border-radius:18px;padding:11px 14px;background:var(--b);color:var(--t);overflow:hidden;transition:transform .3s var(--sp);touch-action:pan-x;user-select:none}
+.blk{position:absolute;height:84px;border-radius:18px;padding:12px 14px;background:var(--b);color:var(--t);overflow:hidden;transition:transform .3s var(--sp);touch-action:pan-x;user-select:none}
 .blk b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .blk span{font-size:13px;opacity:.85;white-space:nowrap}
 .blk.task{background:var(--s);border:2px dashed var(--b);color:var(--on)}
@@ -649,7 +649,7 @@ html.dark,html.dark body{--hub-bg:#0e0e11}
  .gh{font-size:12px;padding:9px 12px 3px}
  .wrow{margin:0 2px 8px}.wrow span{font-size:12px}
  .rail{border-radius:16px}
- .blk{height:58px;border-radius:13px;padding:8px 11px}.blk b{font-size:13.5px}.blk span{font-size:12px}
+ .blk{height:72px;border-radius:14px;padding:10px 12px}.blk b{font-size:13.5px}.blk span{font-size:12px}
  .hr span,.hl{font-size:11px}
  .nowm span{font-size:11px}
  .bcol{border-radius:16px;padding:10px}.bcol h3{font-size:13px}.bcard{padding:9px 11px;border-radius:11px}.bcard b{font-size:13.5px}.bcard small{font-size:12px}

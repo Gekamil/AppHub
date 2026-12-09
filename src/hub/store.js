@@ -9,6 +9,7 @@ import {
 import { db } from '../services/firebaseConfig'
 import { doc, setDoc, getDoc } from 'firebase/firestore'
 import { publishSharedCalendarUpdate } from '../services/sharedCalendarService'
+import { API_BASE } from '../services/baileysBridge'
 
 /* ---------- fechas ---------- */
 export const pad = (n) => String(n).padStart(2, '0')
@@ -141,10 +142,11 @@ export function loadState(user) {
 }
 
 /* ---------- guardar y sincronizar ---------- */
-let lastSent = { tasks: '', cals: '', roles: '', prefs: '' }, timer = null
+let lastSent = { tasks: '', cals: '', roles: '', prefs: '' }, timer = null, localDirty = false
 export function resetSync() {
   clearTimeout(timer)
   timer = null
+  localDirty = false
   lastSent = { tasks: '', cals: '', roles: '', prefs: '' }
 }
 export function persist(S, user) {
@@ -158,13 +160,17 @@ export function persist(S, user) {
     if (!isGuestUser(user)) localStorage.setItem('app_global_tasks', JSON.stringify(tasks))
   } catch (e) {}
   if (isGuestUser(user)) return
+  localDirty = true
   clearTimeout(timer)
   timer = setTimeout(() => {
     const j = { tasks: JSON.stringify(tasks), cals: JSON.stringify(cals), roles: JSON.stringify(roles), prefs: JSON.stringify(prefs) }
     if (j.tasks !== lastSent.tasks) syncTasksToCloud(tasks)
     if (j.cals !== lastSent.cals) syncCalendarsToCloud(cals)
     if (j.roles !== lastSent.roles) syncRolesToCloud(roles)
-    if (j.prefs !== lastSent.prefs && db) setDoc(doc(db, 'shared_calendars', getAccountDocId(user.email)), { hubPrefs: prefs }, { merge: true }).catch(() => {})
+    if (j.prefs !== lastSent.prefs) {
+      if (db && user.email) setDoc(doc(db, 'shared_calendars', getAccountDocId(user.email)), { hubPrefs: prefs, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {})
+      if (user.email) fetch(`${API_BASE}/api/user/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: user.email, hubPrefs: prefs }) }).catch(() => {})
+    }
     // calendarios propios compartidos: publicar sus eventos para quien tenga el código
     S.cals.filter((c) => c.ty === 'own' && c.code).forEach((c) => {
       publishSharedCalendarUpdate(c.code, calToOld(c), tasks.filter((t) => String(t.calendarId) === c.id)).catch(() => {})
@@ -176,19 +182,28 @@ export function persist(S, user) {
 // Cambios que llegan de otro dispositivo (o del bot de WhatsApp)
 export function watchCloud(user, onRemote) {
   if (isGuestUser(user)) return () => {}
-  let alive = true
-  const apply = (data) => {
+  let alive = true, initialDone = false
+  const apply = (data, isInitial = false) => {
     if (!alive || !data) return
+    if (isInitial && localDirty) return
     const patch = {}
     if (Array.isArray(data.tasks)) { const j = JSON.stringify(data.tasks); if (j !== lastSent.tasks) { lastSent.tasks = j; patch.tasks = data.tasks } }
     if (Array.isArray(data.calendars) && data.calendars.length) { const j = JSON.stringify(data.calendars); if (j !== lastSent.cals) { lastSent.cals = j; patch.calendars = data.calendars } }
     const roles = data.roles || data.categories
     if (Array.isArray(roles) && roles.length) { const j = JSON.stringify(roles); if (j !== lastSent.roles) { lastSent.roles = j; patch.roles = roles } }
+    if (data.hubPrefs && typeof data.hubPrefs === 'object') {
+      const j = JSON.stringify(data.hubPrefs)
+      if (j !== lastSent.prefs) {
+        lastSent.prefs = j
+        patch.prefs = data.hubPrefs
+        try { localStorage.setItem(prefsKey(user), j) } catch (e) {}
+      }
+    }
     if (Object.keys(patch).length) onRemote(patch)
   }
-  loadUserDataFromCloud().then(apply).catch(() => {})
-  if (db) getDoc(doc(db, 'shared_calendars', getAccountDocId(user.email))).then((s) => { const p = s.exists() && s.data().hubPrefs; if (alive && p) onRemote({ prefs: p }) }).catch(() => {})
-  const unsub = subscribeToUserCloudData(user, apply)
+  loadUserDataFromCloud().then((d) => { apply(d, !initialDone); initialDone = true }).catch(() => { initialDone = true })
+  if (db) getDoc(doc(db, 'shared_calendars', getAccountDocId(user.email))).then((s) => { const p = s.exists() && s.data().hubPrefs; if (alive && p && !localDirty) { const j = JSON.stringify(p); if (j !== lastSent.prefs) { lastSent.prefs = j; try { localStorage.setItem(prefsKey(user), j) } catch (e) {} onRemote({ prefs: p }) } } }).catch(() => {})
+  const unsub = subscribeToUserCloudData(user, (d) => apply(d, false))
   return () => { alive = false; try { typeof unsub === 'function' && unsub() } catch (e) {} }
 }
 

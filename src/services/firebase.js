@@ -26,6 +26,42 @@ export const getAccountDocId = (email) => {
   return `account_${clean}`
 }
 
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 6000) => {
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null
+  try {
+    return await fetch(url, ac ? { ...options, signal: ac.signal } : options)
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+const parseIsoTs = (val) => {
+  const t = Date.parse(val || '')
+  return Number.isFinite(t) ? t : 0
+}
+
+const pickFresherAccount = (renderAcc, firestoreAcc) => {
+  if (!renderAcc && !firestoreAcc) return null
+  if (!renderAcc) return firestoreAcc
+  if (!firestoreAcc) return renderAcc
+  const rTs = parseIsoTs(renderAcc.updatedAt)
+  const fTs = parseIsoTs(firestoreAcc.updatedAt)
+  const primary = fTs > rTs ? firestoreAcc : renderAcc
+  const secondary = fTs > rTs ? renderAcc : firestoreAcc
+  return {
+    ...secondary,
+    ...primary,
+    displayName: primary.displayName || secondary.displayName,
+    password: primary.password || secondary.password,
+    hubPrefs: primary.hubPrefs || secondary.hubPrefs || null,
+    roles: (Array.isArray(primary.roles) && primary.roles.length ? primary.roles : null) ||
+      (Array.isArray(primary.categories) && primary.categories.length ? primary.categories : null) ||
+      (Array.isArray(secondary.roles) && secondary.roles.length ? secondary.roles : null) ||
+      (Array.isArray(secondary.categories) && secondary.categories.length ? secondary.categories : null),
+  }
+}
+
 // Obtener todas las cuentas guardadas en la caché local del dispositivo
 // Aplica deduplicación y fusión estricta por correo para no tener cuentas duplicadas ni perder tareas
 export const getAllAccounts = () => {
@@ -62,18 +98,8 @@ export const getAllAccounts = () => {
             }
           } catch (e) {}
 
-          // Recuperar tareas de app_global_tasks como respaldo
-          let globalTasksBackup = []
-          try {
-            const rawG = localStorage.getItem('app_global_tasks')
-            if (rawG) {
-              const parsedG = JSON.parse(rawG)
-              if (Array.isArray(parsedG)) globalTasksBackup = parsedG
-            }
-          } catch (e) {}
-
           if (!accountsByEmail.has(emailKey)) {
-            const combinedTasks = [...(acc.tasks || []), ...localUidTasks, ...globalTasksBackup]
+            const combinedTasks = [...(acc.tasks || []), ...localUidTasks]
             const taskMap = new Map()
             combinedTasks.forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
 
@@ -182,7 +208,7 @@ export const setActiveUser = (user) => {
   return user
 }
 
-// Iniciar sesión con email y contraseña consultando Firestore Cloud y fusionando datos locales
+// Iniciar sesión con email y contraseña consultando Render + Firestore en paralelo
 export const loginUser = async (email, password) => {
   const trimmedEmail = (email || '').trim().toLowerCase()
   if (!trimmedEmail) {
@@ -190,74 +216,67 @@ export const loginUser = async (email, password) => {
   }
 
   const docId = getAccountDocId(trimmedEmail)
-  let cloudAccount = null
+  let renderAcc = null
+  let firestoreAcc = null
+  let renderUnauthorized = false
 
-  // 1. Consultar primero en el servidor Cloud de AppHub (persistencia multidispositivo universal inmune a cuotas)
-  try {
-    const res = await fetch(`${API_BASE}/api/auth/login`, {
+  const [renderRes, firestoreRes] = await Promise.allSettled([
+    fetchWithTimeout(`${API_BASE}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: trimmedEmail, password }),
-    })
-    if (res.ok) {
-      const data = await res.json()
-      if (data?.user) {
-        cloudAccount = data.user
-        console.log('[Cloud Auth]: Cuenta recuperada con éxito desde el servidor cloud:', trimmedEmail)
-      }
-    } else if (res.status === 401) {
-      throw new Error('Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.')
-    }
-  } catch (backendErr) {
-    if (backendErr.message?.includes('Contraseña incorrecta')) {
-      throw backendErr
-    }
-    console.warn('[Cloud Auth]: Backend auth fallback:', backendErr.message)
-  }
+    }, 6000),
+    db ? getDoc(doc(db, 'shared_calendars', docId)) : Promise.resolve(null),
+  ])
 
-  // 2. Si no se recuperó del servidor, consultar en Firestore Cloud
-  if (!cloudAccount) {
-    try {
-      if (db) {
-        const docRef = doc(db, 'shared_calendars', docId)
-        const snap = await getDoc(docRef)
-        if (snap.exists()) {
-          cloudAccount = snap.data()
-          console.log('[Cloud Auth]: Cuenta recuperada con éxito desde Firestore Cloud:', trimmedEmail)
-        }
-      }
-    } catch (cloudErr) {
-      console.warn('[Cloud Auth]: Aviso al consultar cuenta en Firestore:', cloudErr.message)
+  if (renderRes.status === 'fulfilled' && renderRes.value) {
+    if (renderRes.value.ok) {
+      try {
+        const data = await renderRes.value.json()
+        if (data?.user) renderAcc = data.user
+      } catch (e) {}
+    } else if (renderRes.value.status === 401) {
+      renderUnauthorized = true
     }
   }
 
-  // 2. Buscar en la caché local del dispositivo
+  if (firestoreRes.status === 'fulfilled' && firestoreRes.value?.exists?.()) {
+    firestoreAcc = firestoreRes.value.data()
+  }
+
+  if (renderUnauthorized && (!firestoreAcc || !firestoreAcc.password || firestoreAcc.password !== password)) {
+    throw new Error('Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.')
+  }
+
+  const cloudAccount = pickFresherAccount(renderAcc, firestoreAcc)
+
+  // Buscar en la caché local del dispositivo
   const localAccounts = getAllAccounts()
   const localAccount = localAccounts.find((a) => a.email && a.email.toLowerCase() === trimmedEmail)
 
   if (!cloudAccount && !localAccount) {
     throw new Error(
-      'No existe ninguna cuenta registrada con ese correo electrónico. Si la creaste en otro dispositivo, comprueba que el correo esté bien escrito o pulsa en Registrarse para crearla.'
+      'No existe ninguna cuenta registrada con ese correo electrónico. Si la creaste en otro dispositivo, comprueba que el correo esté bien escrito o pulsa en Crear cuenta.'
     )
   }
 
-  // Fusionar datos de la nube con datos locales con prioridad canónica a la nube (sesión móvil / remota)
-  const baseAccount = cloudAccount || localAccount
-  const extraAccount = localAccount || cloudAccount
+  // Validar contraseña antes de fusionar o exponer datos
+  const expectedPass = cloudAccount?.password || localAccount?.password
+  if (expectedPass && password !== expectedPass) {
+    throw new Error('Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.')
+  }
+
+  // Elegir la copia canónica más reciente; si la nube es más reciente o igual, respetar borrados hechos en otro dispositivo
+  const cloudTs = parseIsoTs(cloudAccount?.updatedAt)
+  const localTs = parseIsoTs(localAccount?.updatedAt)
+  const localIsNewer = !!localAccount && (!cloudAccount || localTs > cloudTs)
+  const baseAccount = localIsNewer ? localAccount : (cloudAccount || localAccount)
 
   let mergedCals = []
-  if (cloudAccount?.calendars && Array.isArray(cloudAccount.calendars) && cloudAccount.calendars.length > 0) {
-    const cloudCalMap = new Map()
-    cloudAccount.calendars.forEach((c) => { if (c && c.id) cloudCalMap.set(String(c.id), c) })
-    // Solo anexar calendarios locales si fueron creados offline y no existen en la nube
-    if (localAccount?.calendars && Array.isArray(localAccount.calendars)) {
-      localAccount.calendars.forEach((c) => {
-        if (c && c.id && !cloudCalMap.has(String(c.id)) && !c.isDefault) {
-          cloudCalMap.set(String(c.id), c)
-        }
-      })
-    }
-    mergedCals = Array.from(cloudCalMap.values())
+  if (localIsNewer && Array.isArray(localAccount.calendars) && localAccount.calendars.length > 0) {
+    mergedCals = localAccount.calendars
+  } else if (cloudAccount?.calendars && Array.isArray(cloudAccount.calendars) && cloudAccount.calendars.length > 0) {
+    mergedCals = cloudAccount.calendars
   } else if (localAccount?.calendars && Array.isArray(localAccount.calendars) && localAccount.calendars.length > 0) {
     mergedCals = localAccount.calendars
   } else {
@@ -265,25 +284,18 @@ export const loginUser = async (email, password) => {
   }
 
   let mergedTasks = []
-  if (cloudAccount?.tasks && Array.isArray(cloudAccount.tasks)) {
-    const cloudTaskMap = new Map()
-    cloudAccount.tasks.forEach((t) => { if (t && t.id) cloudTaskMap.set(String(t.id), t) })
-    if (localAccount?.tasks && Array.isArray(localAccount.tasks)) {
-      localAccount.tasks.forEach((t) => {
-        if (t && t.id && !cloudTaskMap.has(String(t.id))) {
-          cloudTaskMap.set(String(t.id), t)
-        }
-      })
-    }
-    mergedTasks = Array.from(cloudTaskMap.values())
+  if (localIsNewer && Array.isArray(localAccount.tasks)) {
+    mergedTasks = localAccount.tasks
+  } else if (cloudAccount?.tasks && Array.isArray(cloudAccount.tasks)) {
+    mergedTasks = cloudAccount.tasks
   } else if (localAccount?.tasks && Array.isArray(localAccount.tasks)) {
     mergedTasks = localAccount.tasks
-  } else {
-    mergedTasks = []
   }
 
-  let mergedRoles = []
-  if (cloudAccount?.roles && Array.isArray(cloudAccount.roles) && cloudAccount.roles.length > 0) {
+  let mergedRoles = null
+  if (localIsNewer && Array.isArray(localAccount.roles) && localAccount.roles.length > 0) {
+    mergedRoles = localAccount.roles
+  } else if (cloudAccount?.roles && Array.isArray(cloudAccount.roles) && cloudAccount.roles.length > 0) {
     mergedRoles = cloudAccount.roles
   } else if (cloudAccount?.categories && Array.isArray(cloudAccount.categories) && cloudAccount.categories.length > 0) {
     mergedRoles = cloudAccount.categories
@@ -291,34 +303,29 @@ export const loginUser = async (email, password) => {
     mergedRoles = localAccount.roles
   } else if (localAccount?.categories && Array.isArray(localAccount.categories) && localAccount.categories.length > 0) {
     mergedRoles = localAccount.categories
-  } else {
-    try {
-      const rawRoles = localStorage.getItem('app_shared_roles')
-      if (rawRoles) mergedRoles = JSON.parse(rawRoles)
-    } catch (e) {}
   }
 
   const mergedUser = {
     ...baseAccount,
-    displayName: cloudAccount?.displayName || localAccount?.displayName || baseAccount.displayName,
-    password: cloudAccount?.password || localAccount?.password || baseAccount.password,
+    email: trimmedEmail,
+    displayName: (localIsNewer ? localAccount?.displayName : cloudAccount?.displayName) || localAccount?.displayName || cloudAccount?.displayName || trimmedEmail.split('@')[0],
+    password: expectedPass || password,
     tasks: mergedTasks,
     calendars: mergedCals,
-    roles: mergedRoles,
-    categories: mergedRoles,
+    ...(mergedRoles ? { roles: mergedRoles, categories: mergedRoles } : {}),
     updatedAt: new Date().toISOString(),
   }
 
-  // Validar contraseña
-  if (password && mergedUser.password && mergedUser.password !== password) {
-    throw new Error('Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.')
-  }
-
-  // Guardar en Firestore la versión combinada completa
+  // Reconciliar nube en segundo plano
   try {
     if (db) {
       setDoc(doc(db, 'shared_calendars', docId), mergedUser, { merge: true }).catch(() => {})
     }
+    fetchWithTimeout(`${API_BASE}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(mergedUser),
+    }, 6000).catch(() => {})
   } catch (e) {}
 
   // Guardar en la caché local del dispositivo (asegurando una sola cuenta por email)
@@ -326,25 +333,23 @@ export const loginUser = async (email, password) => {
   updatedAccounts.push(mergedUser)
   saveAllAccounts(updatedAccounts)
 
-  // Sincronizar tareas hacia localStorage para que la vista se actualice inmediatamente
-  if (mergedUser.tasks && Array.isArray(mergedUser.tasks)) {
-    try {
-      localStorage.setItem('app_global_tasks', JSON.stringify(mergedUser.tasks))
-      localStorage.setItem(`studenthub_tasks_${mergedUser.uid}`, JSON.stringify(mergedUser.tasks))
-      window.dispatchEvent(new CustomEvent('global_tasks_updated', { detail: mergedUser.tasks }))
-    } catch (e) {}
-  }
-  if (mergedUser.calendars && Array.isArray(mergedUser.calendars)) {
-    try {
-      localStorage.setItem(`studenthub_calendars_${mergedUser.uid}`, JSON.stringify(mergedUser.calendars))
-    } catch (e) {}
-  }
-  if (mergedUser.roles && Array.isArray(mergedUser.roles) && mergedUser.roles.length > 0) {
-    try {
-      localStorage.setItem('app_shared_roles', JSON.stringify(mergedUser.roles))
-      window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: mergedUser.roles }))
-    } catch (e) {}
-  }
+  // Aislamiento de sesión: escribir tareas, calendarios y roles de esta cuenta sin heredar los de otra previa
+  try {
+    localStorage.setItem('app_global_tasks', JSON.stringify(mergedUser.tasks || []))
+    localStorage.setItem(`studenthub_tasks_${mergedUser.uid}`, JSON.stringify(mergedUser.tasks || []))
+    window.dispatchEvent(new CustomEvent('global_tasks_updated', { detail: mergedUser.tasks || [] }))
+  } catch (e) {}
+  try {
+    localStorage.setItem(`studenthub_calendars_${mergedUser.uid}`, JSON.stringify(mergedUser.calendars || DEFAULT_USER_CALENDARS))
+  } catch (e) {}
+  try {
+    if (mergedRoles && mergedRoles.length > 0) {
+      localStorage.setItem('app_shared_roles', JSON.stringify(mergedRoles))
+      window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: mergedRoles }))
+    } else {
+      localStorage.removeItem('app_shared_roles')
+    }
+  } catch (e) {}
 
   localStorage.setItem('studenthub_is_authenticated', 'true')
   setActiveUser(mergedUser)
@@ -378,18 +383,17 @@ export const sendWelcomeEmail = async (user) => {
   }
 
   try {
-    fetch('/api/send-welcome-email', {
+    fetchWithTimeout(`${API_BASE}/api/send-welcome-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(emailPayload),
-    }).catch(() => {})
+    }, 5000).catch(() => {})
   } catch (e) {}
 
   return emailPayload
 }
 
-// Registrar nueva cuenta de usuario en Firebase Firestore Cloud y caché local
-// Si ya existía una cuenta con ese correo, fusiona de forma inteligente y loguea automáticamente
+// Registrar nueva cuenta de usuario en Firestore + Render Cloud y caché local
 export const registerUser = async (email, password, displayName = '') => {
   const trimmedEmail = (email || '').trim().toLowerCase()
   if (!trimmedEmail) {
@@ -398,115 +402,30 @@ export const registerUser = async (email, password, displayName = '') => {
 
   const docId = getAccountDocId(trimmedEmail)
 
-  // 1. Comprobar si ya existe en el servidor Cloud (para sincronización instantánea multidispositivo)
-  let existingCloud = null
-  try {
-    const res = await fetch(`${API_BASE}/api/user/data?email=${encodeURIComponent(trimmedEmail)}`)
-    if (res.ok) {
-      const data = await res.json()
-      if (data?.user) {
-        existingCloud = data.user
-      }
-    }
-  } catch (err) {}
+  const [renderRes, firestoreRes] = await Promise.allSettled([
+    fetchWithTimeout(`${API_BASE}/api/user/data?email=${encodeURIComponent(trimmedEmail)}`, {}, 6000),
+    db ? getDoc(doc(db, 'shared_calendars', docId)) : Promise.resolve(null),
+  ])
 
-  // 2. Si no se encontró en el servidor, comprobar en Firestore Cloud
-  if (!existingCloud) {
+  let renderAcc = null
+  if (renderRes.status === 'fulfilled' && renderRes.value?.ok) {
     try {
-      if (db) {
-        const snap = await getDoc(doc(db, 'shared_calendars', docId))
-        if (snap.exists()) {
-          existingCloud = snap.data()
-        }
-      }
-    } catch (err) {}
+      const data = await renderRes.value.json()
+      if (data?.user) renderAcc = data.user
+    } catch (e) {}
   }
+  const firestoreAcc = firestoreRes.status === 'fulfilled' && firestoreRes.value?.exists?.() ? firestoreRes.value.data() : null
+  const existingCloud = pickFresherAccount(renderAcc, firestoreAcc)
 
-  // 2. Comprobar si ya existe en la caché local
   const accounts = getAllAccounts()
   const existingLocal = accounts.find((a) => a.email && a.email.toLowerCase() === trimmedEmail)
+  const existing = existingCloud || existingLocal
 
-  // Si ya existe (en local o en Firestore), fusionar de forma inteligente para no crear duplicados ni borrar tareas
-  if (existingCloud || existingLocal) {
-    const base = existingCloud || existingLocal
-    const extra = existingLocal || existingCloud
-
-    let mergedCals = []
-    if (existingCloud?.calendars && Array.isArray(existingCloud.calendars) && existingCloud.calendars.length > 0) {
-      const cloudCalMap = new Map()
-      existingCloud.calendars.forEach((c) => { if (c && c.id) cloudCalMap.set(String(c.id), c) })
-      if (existingLocal?.calendars && Array.isArray(existingLocal.calendars)) {
-        existingLocal.calendars.forEach((c) => {
-          if (c && c.id && !cloudCalMap.has(String(c.id)) && !c.isDefault) {
-            cloudCalMap.set(String(c.id), c)
-          }
-        })
-      }
-      mergedCals = Array.from(cloudCalMap.values())
-    } else if (existingLocal?.calendars && Array.isArray(existingLocal.calendars) && existingLocal.calendars.length > 0) {
-      mergedCals = existingLocal.calendars
-    } else {
-      mergedCals = DEFAULT_USER_CALENDARS
+  if (existing) {
+    if (existing.password && existing.password !== password) {
+      throw new Error('Ya existe una cuenta registrada con ese correo. Inicia sesión con tu contraseña.')
     }
-
-    let mergedTasks = []
-    if (existingCloud?.tasks && Array.isArray(existingCloud.tasks)) {
-      const cloudTaskMap = new Map()
-      existingCloud.tasks.forEach((t) => { if (t && t.id) cloudTaskMap.set(String(t.id), t) })
-      if (existingLocal?.tasks && Array.isArray(existingLocal.tasks)) {
-        existingLocal.tasks.forEach((t) => {
-          if (t && t.id && !cloudTaskMap.has(String(t.id))) {
-            cloudTaskMap.set(String(t.id), t)
-          }
-        })
-      }
-      mergedTasks = Array.from(cloudTaskMap.values())
-    } else if (existingLocal?.tasks && Array.isArray(existingLocal.tasks)) {
-      mergedTasks = existingLocal.tasks
-    } else {
-      mergedTasks = []
-    }
-
-    const mergedUser = {
-      ...base,
-      displayName: displayName.trim() || existingCloud?.displayName || existingLocal?.displayName || trimmedEmail.split('@')[0],
-      password: password || existingCloud?.password || existingLocal?.password || '123456',
-      tasks: mergedTasks,
-      calendars: mergedCals,
-      updatedAt: new Date().toISOString(),
-    }
-
-    try {
-      fetch(`${API_BASE}/api/user/sync`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mergedUser),
-      }).catch(() => {})
-      if (db) {
-        setDoc(doc(db, 'shared_calendars', docId), mergedUser, { merge: true }).catch(() => {})
-      }
-    } catch (e) {}
-
-    const cleanList = accounts.filter((a) => a.email && a.email.toLowerCase() !== trimmedEmail)
-    cleanList.push(mergedUser)
-    saveAllAccounts(cleanList)
-
-    if (mergedUser.tasks && mergedUser.tasks.length > 0) {
-      try {
-        localStorage.setItem('app_global_tasks', JSON.stringify(mergedUser.tasks))
-        localStorage.setItem(`studenthub_tasks_${mergedUser.uid}`, JSON.stringify(mergedUser.tasks))
-        window.dispatchEvent(new CustomEvent('global_tasks_updated', { detail: mergedUser.tasks }))
-      } catch (e) {}
-    }
-    if (mergedUser.calendars && mergedUser.calendars.length > 0) {
-      try {
-        localStorage.setItem(`studenthub_calendars_${mergedUser.uid}`, JSON.stringify(mergedUser.calendars))
-      } catch (e) {}
-    }
-
-    localStorage.setItem('studenthub_is_authenticated', 'true')
-    setActiveUser(mergedUser)
-    return mergedUser
+    return loginUser(trimmedEmail, password || existing.password)
   }
 
   // Si es una cuenta 100% nueva:
@@ -560,32 +479,32 @@ export const registerUser = async (email, password, displayName = '') => {
     tasks: [],
   }
 
-  // Guardar en Server Cloud y Firestore
-  try {
-    fetch(`${API_BASE}/api/user/sync`, {
+  // Guardar en Render + Firestore y esperar confirmación antes de continuar
+  await Promise.allSettled([
+    fetchWithTimeout(`${API_BASE}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newUser),
-    }).catch(() => {})
-    if (db) {
-      setDoc(doc(db, 'shared_calendars', docId), newUser).catch(() => {})
-      console.log('[Cloud Auth]: Nueva cuenta guardada en Firebase Firestore:', docId)
-    }
-  } catch (cloudErr) {
-    console.warn('[Cloud Auth]: Error al guardar cuenta en Firestore:', cloudErr.message)
-  }
+    }, 6000),
+    db ? setDoc(doc(db, 'shared_calendars', docId), newUser) : Promise.resolve(),
+  ])
 
-  // Guardar en la caché local
+  // Guardar en la caché local y aislar espacios de la nueva cuenta
   const cleanList = accounts.filter((a) => a.email && a.email.toLowerCase() !== trimmedEmail)
   cleanList.push(newUser)
   saveAllAccounts(cleanList)
 
+  try {
+    localStorage.setItem('app_global_tasks', JSON.stringify([]))
+    localStorage.setItem(`studenthub_tasks_${newUser.uid}`, JSON.stringify([]))
+    localStorage.setItem(`studenthub_calendars_${newUser.uid}`, JSON.stringify(defaultCalendars))
+    localStorage.removeItem('app_shared_roles')
+  } catch (e) {}
+
   localStorage.setItem('studenthub_is_authenticated', 'true')
   setActiveUser(newUser)
 
-  try {
-    await sendWelcomeEmail(newUser)
-  } catch (err) {}
+  sendWelcomeEmail(newUser).catch(() => {})
 
   return newUser
 }
@@ -614,32 +533,33 @@ export const switchAccount = (uid) => {
 
 // Eliminar una cuenta guardada en el dispositivo y en la nube
 export const deleteAccount = async (uid) => {
+  const current = getCurrentUser()
   let accounts = getAllAccounts()
-  const target = accounts.find((a) => a.uid === uid)
-  accounts = accounts.filter((a) => a.uid !== uid)
+  const target = accounts.find((a) => a.uid === uid) || (current?.uid === uid ? current : null)
+  accounts = accounts.filter((a) => a.uid !== uid && (!target?.email || a.email?.toLowerCase() !== target.email.toLowerCase()))
   saveAllAccounts(accounts)
 
-  // Eliminar de Firestore en la nube
-  if (target && target.email) {
-    try {
-      if (db) {
-        const docId = getAccountDocId(target.email)
-        await deleteDoc(doc(db, 'shared_calendars', docId))
-        console.log('[Cloud Auth]: Cuenta eliminada de Firestore Cloud:', docId)
-      }
-    } catch (e) {
-      console.warn('Error eliminando cuenta en Firestore:', e)
-    }
+  try {
+    localStorage.removeItem(`studenthub_tasks_${uid}`)
+    localStorage.removeItem(`studenthub_calendars_${uid}`)
+    localStorage.removeItem(`hub_prefs_${uid}`)
+  } catch (e) {}
+
+  const targetEmail = target?.email
+  if (targetEmail) {
+    const docId = getAccountDocId(targetEmail)
+    await Promise.allSettled([
+      db ? deleteDoc(doc(db, 'shared_calendars', docId)) : Promise.resolve(),
+      fetchWithTimeout(`${API_BASE}/api/auth/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetEmail }),
+      }, 6000),
+    ])
   }
 
-  const current = getCurrentUser()
   if (current.uid === uid) {
-    if (accounts.length > 0) {
-      localStorage.setItem('studenthub_is_authenticated', 'true')
-      setActiveUser(accounts[0])
-    } else {
-      await logoutUser()
-    }
+    await logoutUser()
   } else {
     window.dispatchEvent(new Event('studenthub_auth_changed'))
   }
@@ -649,27 +569,34 @@ export const deleteAccount = async (uid) => {
 export const updateUserProfileData = async (data) => {
   const current = getCurrentUser()
   const accounts = getAllAccounts()
-  const index = accounts.findIndex((a) => a.uid === current.uid)
+  const index = accounts.findIndex((a) => a.uid === current.uid || (current.email && a.email?.toLowerCase() === current.email.toLowerCase()))
 
   const updated = { ...current, ...data, updatedAt: new Date().toISOString() }
 
   if (index >= 0) {
     accounts[index] = updated
-    saveAllAccounts(accounts)
+  } else if (!isGuestUser(current)) {
+    accounts.push(updated)
   }
+  saveAllAccounts(accounts)
 
   setActiveUser(updated)
 
-  // Sincronizar en la nube
+  // Sincronizar en Firestore y Render Cloud
   if (current.email) {
-    try {
-      if (db) {
-        const docId = getAccountDocId(current.email)
-        await setDoc(doc(db, 'shared_calendars', docId), updated, { merge: true })
-      }
-    } catch (e) {
-      console.warn('Error sincronizando perfil en Firestore:', e)
-    }
+    const docId = getAccountDocId(current.email)
+    await Promise.allSettled([
+      db ? setDoc(doc(db, 'shared_calendars', docId), updated, { merge: true }) : Promise.resolve(),
+      fetchWithTimeout(`${API_BASE}/api/user/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: current.email,
+          uid: updated.uid,
+          displayName: updated.displayName,
+        }),
+      }, 6000),
+    ])
   }
 
   return updated
@@ -679,6 +606,7 @@ export const updateUserProfileData = async (data) => {
 export const logoutUser = async () => {
   localStorage.setItem('studenthub_is_authenticated', 'false')
   localStorage.removeItem('app_global_tasks')
+  localStorage.removeItem('app_shared_roles')
   return setActiveUser(GUEST_USER)
 }
 
@@ -836,14 +764,15 @@ export const syncTasksToCloud = async (tasks) => {
     }
 
     // 2. Sincronizar con el Server Cloud de AppHub (tiempo real multidispositivo inmune a cuotas)
-    fetch(`${API_BASE}/api/user/sync`, {
+    fetchWithTimeout(`${API_BASE}/api/user/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: current.email,
         tasks,
+        replaceTasks: true,
       }),
-    }).catch(() => {})
+    }, 6000).catch(() => {})
 
     // 3. Respaldo secundario en Firestore en la nube
     if (db) {
@@ -937,103 +866,68 @@ export const syncRolesToCloud = async (roles) => {
   }
 }
 
-// Cargar datos remotos del usuario activo desde la nube
+// Cargar datos remotos del usuario activo desde la nube (Render + Firestore en paralelo)
 export const loadUserDataFromCloud = async () => {
   try {
     const current = getCurrentUser()
     if (!current || isGuestUser(current) || !current.email) return null
 
-    // 1. Prioridad: Consultar Server Cloud de AppHub
-    try {
-      const res = await fetch(`${API_BASE}/api/user/data?email=${encodeURIComponent(current.email)}`)
-      if (res.ok) {
-        const result = await res.json()
-        if (result?.user) {
-          const cloudData = result.user
-          if (cloudData.tasks && Array.isArray(cloudData.tasks)) {
-            localStorage.setItem('app_global_tasks', JSON.stringify(cloudData.tasks))
-            localStorage.setItem(`studenthub_tasks_${current.uid}`, JSON.stringify(cloudData.tasks))
-          }
-          if (cloudData.calendars && Array.isArray(cloudData.calendars) && cloudData.calendars.length > 0) {
-            localStorage.setItem(`studenthub_calendars_${current.uid}`, JSON.stringify(cloudData.calendars))
-            const accounts = getAllAccounts()
-            const idx = accounts.findIndex((a) => a.uid === current.uid)
-            if (idx >= 0) {
-              accounts[idx].calendars = cloudData.calendars
-              saveAllAccounts(accounts)
-            }
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('studenthub_calendars_updated', { detail: cloudData.calendars }))
-            }
-          }
-          const loadedRoles = cloudData.roles || cloudData.categories
-          if (loadedRoles && Array.isArray(loadedRoles) && loadedRoles.length > 0) {
-            localStorage.setItem('app_shared_roles', JSON.stringify(loadedRoles))
-            const accounts = getAllAccounts()
-            const idx = accounts.findIndex((a) => a.uid === current.uid)
-            if (idx >= 0) {
-              accounts[idx].roles = loadedRoles
-              accounts[idx].categories = loadedRoles
-              saveAllAccounts(accounts)
-            }
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: loadedRoles }))
-            }
-          }
-          return {
-            tasks: cloudData.tasks || null,
-            calendars: cloudData.calendars || null,
-            roles: loadedRoles || null,
-          }
+    const docId = getAccountDocId(current.email)
+    const [renderRes, firestoreRes] = await Promise.allSettled([
+      fetchWithTimeout(`${API_BASE}/api/user/data?email=${encodeURIComponent(current.email)}`, {}, 6000),
+      db ? getDoc(doc(db, 'shared_calendars', docId)) : Promise.resolve(null),
+    ])
+
+    let renderAcc = null
+    if (renderRes.status === 'fulfilled' && renderRes.value?.ok) {
+      try {
+        const result = await renderRes.value.json()
+        if (result?.user) renderAcc = result.user
+      } catch (e) {}
+    }
+    const firestoreAcc = firestoreRes.status === 'fulfilled' && firestoreRes.value?.exists?.() ? firestoreRes.value.data() : null
+    const cloudData = pickFresherAccount(renderAcc, firestoreAcc)
+
+    if (cloudData) {
+      if (cloudData.tasks && Array.isArray(cloudData.tasks)) {
+        localStorage.setItem('app_global_tasks', JSON.stringify(cloudData.tasks))
+        localStorage.setItem(`studenthub_tasks_${current.uid}`, JSON.stringify(cloudData.tasks))
+      }
+      if (cloudData.calendars && Array.isArray(cloudData.calendars) && cloudData.calendars.length > 0) {
+        localStorage.setItem(`studenthub_calendars_${current.uid}`, JSON.stringify(cloudData.calendars))
+        const accounts = getAllAccounts()
+        const idx = accounts.findIndex((a) => a.uid === current.uid)
+        if (idx >= 0) {
+          accounts[idx].calendars = cloudData.calendars
+          saveAllAccounts(accounts)
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('studenthub_calendars_updated', { detail: cloudData.calendars }))
         }
       }
-    } catch (e) {}
-
-    // 2. Respaldo secundario en Firestore Cloud
-    if (db) {
-      const docId = getAccountDocId(current.email)
-      const snap = await getDoc(doc(db, 'shared_calendars', docId))
-      if (snap.exists()) {
-        const cloudData = snap.data() || {}
-        if (cloudData.tasks && Array.isArray(cloudData.tasks)) {
-          localStorage.setItem('app_global_tasks', JSON.stringify(cloudData.tasks))
-          localStorage.setItem(`studenthub_tasks_${current.uid}`, JSON.stringify(cloudData.tasks))
+      const loadedRoles = cloudData.roles || cloudData.categories
+      if (loadedRoles && Array.isArray(loadedRoles) && loadedRoles.length > 0) {
+        localStorage.setItem('app_shared_roles', JSON.stringify(loadedRoles))
+        const accounts = getAllAccounts()
+        const idx = accounts.findIndex((a) => a.uid === current.uid)
+        if (idx >= 0) {
+          accounts[idx].roles = loadedRoles
+          accounts[idx].categories = loadedRoles
+          saveAllAccounts(accounts)
         }
-        if (cloudData.calendars && Array.isArray(cloudData.calendars) && cloudData.calendars.length > 0) {
-          localStorage.setItem(`studenthub_calendars_${current.uid}`, JSON.stringify(cloudData.calendars))
-          const accounts = getAllAccounts()
-          const idx = accounts.findIndex((a) => a.uid === current.uid)
-          if (idx >= 0) {
-            accounts[idx].calendars = cloudData.calendars
-            saveAllAccounts(accounts)
-          }
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('studenthub_calendars_updated', { detail: cloudData.calendars }))
-          }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: loadedRoles }))
         }
-        const loadedRoles = cloudData.roles || cloudData.categories
-        if (loadedRoles && Array.isArray(loadedRoles) && loadedRoles.length > 0) {
-          localStorage.setItem('app_shared_roles', JSON.stringify(loadedRoles))
-          const accounts = getAllAccounts()
-          const idx = accounts.findIndex((a) => a.uid === current.uid)
-          if (idx >= 0) {
-            accounts[idx].roles = loadedRoles
-            accounts[idx].categories = loadedRoles
-            saveAllAccounts(accounts)
-          }
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: loadedRoles }))
-          }
-        }
-        return {
-          tasks: cloudData.tasks || null,
-          calendars: cloudData.calendars || null,
-          roles: loadedRoles || null,
-        }
+      }
+      return {
+        tasks: cloudData.tasks || null,
+        calendars: cloudData.calendars || null,
+        roles: loadedRoles || null,
+        hubPrefs: cloudData.hubPrefs || null,
       }
     }
 
-    // 3. Fallback local
+    // Fallback local
     const accounts = getAllAccounts()
     const found = accounts.find((a) => a.uid === current.uid)
     if (found) {
@@ -1041,6 +935,7 @@ export const loadUserDataFromCloud = async () => {
         tasks: found.tasks || null,
         calendars: found.calendars || null,
         roles: found.roles || found.categories || null,
+        hubPrefs: found.hubPrefs || null,
       }
     }
   } catch (e) {

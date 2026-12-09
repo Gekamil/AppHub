@@ -188,10 +188,11 @@ function createApp(host,opts={}){
  const railPX=()=>desk()?Math.max(48,(host.clientWidth-256-64-40)/(H1-H0)):86;
  function railHTML(){const PX=railPX(),MINW=desk()?96:110;let h='';
   for(let x=H0;x<H1;x++)h+=`<div class="hr" style="left:${(x-H0)*PX+16}px"><span>${pad(x)}</span></div>`;
-  const lanes=[];timedOn(TK).forEach(x=>{const vEnd=Math.max(x.e,x.s+(MINW+8)/PX);let L=0;while(lanes[L]!=null&&lanes[L]>x.s+.01)L++;lanes[L]=vEnd;
-   h+=`<div class="blk ${x.ty==='task'?'task':''} ${x.done?'done':''} ${ui.fresh.has(x.id)?'new':''}" data-act="menu" data-drag="blk" data-id="${x.id}" style="${RB(x.r)};left:${(x.s-H0)*PX+20}px;width:${Math.max(MINW,(x.e-x.s)*PX-8)}px;top:${30+L*(desk()?66:80)}px"><b>${ic(itemIcon(x),15)}${esc(x.t)}</b><span>${fmt(x.s)} a ${fmt(x.e)}</span></div>`});
+  const lanes=[];
+  timedOn(TK).forEach(x=>{const vEnd=Math.max(x.e,x.s+(MINW+8)/PX);let L=0;while(lanes[L]!=null&&lanes[L]>x.s+.01)L++;lanes[L]=vEnd;
+   h+=`<div class="blk ${x.ty==='task'?'task':''} ${x.done?'done':''} ${ui.fresh.has(x.id)?'new':''}" data-act="menu" data-drag="blk" data-id="${x.id}" style="${RB(x.r)};left:${(x.s-H0)*PX+20}px;width:${Math.max(MINW,(x.e-x.s)*PX-8)}px;top:${34+L*(desk()?84:96)}px"><b>${ic(itemIcon(x),15)}${esc(x.t)}</b><span>${fmt(x.s)} a ${fmt(x.e)}</span></div>`});
   h+=`<div class="nowm" style="left:${(NOW_H-H0)*PX+16}px"><span>${fmt(NOW_H)}</span></div>`;
-  return `<div class="rail" data-rail data-px="${PX}" style="height:${(desk()?36:36)+Math.max(1,lanes.length)*(desk()?66:80)}px"><div class="track" style="width:${(H1-H0)*PX+40}px">${h}</div></div>`}
+  return `<div class="rail" data-rail data-px="${PX}" style="height:${(desk()?42:44)+Math.max(1,lanes.length)*(desk()?84:96)}px"><div class="track" style="width:${(H1-H0)*PX+40}px">${h}</div></div>`}
  function tasksBlock(){
   const rank=x=>x.day<TK?0:x.imp&&!x.done?1:x.done?3:2;
   const list=[...overdue(),...timedOn(TK).filter(x=>x.ty==='task'),...looseOn(TK).filter(x=>x.ty==='task')].map((x,i)=>[x,i]).sort((a,b)=>rank(a[0])-rank(b[0])||a[1]-b[1]).map(z=>z[0]);
@@ -487,7 +488,7 @@ function createApp(host,opts={}){
  const back=t=>`<div class="pg-h"><button class="icb" data-act="pop-page" aria-label="Volver">${ic('cl')}</button><h2>${t}</h2></div>`;
  const swatches=(act,cur)=>`<div class="swatches">${HUE_KEYS.map(h=>`<button class="swatch ${cur===h?'on':''}" style="--c:${HUES[h][0]}" data-act="${act}" data-v="${h}" aria-label="Color ${h}">${TICK}</button>`).join('')}</div>`;
  function page(id){
-  if(id==='root'){const guest=!USER||USER.isGuest||USER.uid==='guest',nm=guest?'Sin cuenta':(USER.displayName||USER.email);
+  if(id==='root'){const guest=isGuest(),nm=guest?'Sin cuenta':(USER.displayName||USER.email);
    return `<button class="prof" data-act="push" data-to="acc" style="border:none;background:none;width:100%;text-align:left;color:inherit">${mark(56)}<div><b>${esc(nm)}</b><span style="${guest?'color:var(--onv)':''}">${guest?'Tus datos se guardan solo en este dispositivo':'Sincronizado en todos tus dispositivos'}</span></div></button>
    <div class="sl"><button class="sr" data-act="push" data-to="cals"><span class="si">${ic('layers',20)}</span><div class="tx"><div class="tt">Calendarios y enlaces</div><div class="ts">Importar, suscribirse y compartir</div></div><span class="sv">${S.cals.length}${ic('cr',18)}</span></button>
    <button class="sr" data-act="push" data-to="roles"><span class="si">${ic('tag',20)}</span><div class="tx"><div class="tt">Roles</div><div class="ts">Nombres, colores y palabras clave</div></div><span class="sv">${S.roles.length}${ic('cr',18)}</span></button></div>
@@ -496,7 +497,7 @@ function createApp(host,opts={}){
    <div class="sl"><button class="sr" data-act="push" data-to="look"><span class="si">${ic('pal',20)}</span><div class="tx"><div class="tt">Apariencia</div><div class="ts">Tema, color y tipografía</div></div><span class="sv">${{system:'Sistema',light:'Claro',dark:'Oscuro'}[S.theme]}${ic('cr',18)}</span></button>
    <button class="sr" data-act="install"><span class="si">${ic('dl',20)}</span><div class="tx"><div class="tt">Instalar la app</div></div><span class="sv">${ic('cr',18)}</span></button></div>
    <div class="sl"><button class="sr ${guest?'':'red'}" data-act="logout"><span class="si">${ic(guest?'arrow':'out',20)}</span><div class="tx"><div class="tt">${guest?'Iniciar sesión o crear cuenta':'Cerrar sesión'}</div>${guest?'<div class="ts">Para tener tus datos en todos tus dispositivos</div>':''}</div></button></div>`}
-  if(id==='acc'){const guest=!USER||USER.isGuest||USER.uid==='guest';if(guest)return back('Tu cuenta')+`<p class="note">Estás usando StudentHub sin cuenta. Crea una para sincronizar tus calendarios entre el móvil y el ordenador.</p><div class="pacts" style="justify-content:flex-start"><button class="filled" data-act="logout">Iniciar sesión o crear cuenta</button></div>`;
+  if(id==='acc'){const guest=isGuest();if(guest)return back('Tu cuenta')+`<p class="note">Estás usando StudentHub sin cuenta. Crea una para sincronizar tus calendarios entre el móvil y el ordenador.</p><div class="pacts" style="justify-content:flex-start"><button class="filled" data-act="logout">Iniciar sesión o crear cuenta</button></div>`;
    return back('Tu cuenta')+`<label class="ffield sm"><span>Nombre</span><input data-name value="${esc(USER.displayName||'')}" autocomplete="name"></label><div class="pacts" style="margin:-2px 0 18px"><button class="filled" data-act="savename">Guardar nombre</button></div>
    <div class="sl"><div class="sr"><span class="si">${ic('chat',20)}</span><div class="tx"><div class="tt">Correo</div><div class="ts">${esc(USER.email)}</div></div></div></div>
    <div class="sl"><button class="sr red" data-act="logout"><span class="si">${ic('out',20)}</span><div class="tx"><div class="tt">Cerrar sesión</div></div></button></div>
@@ -671,7 +672,7 @@ function createApp(host,opts={}){
    case 'install':if(window.__hubInstall){window.__hubInstall.prompt();window.__hubInstall.userChoice.finally(()=>{window.__hubInstall=null})}else snack(/iphone|ipad/i.test(navigator.userAgent)?'En Safari pulsa Compartir y luego Añadir a pantalla de inicio':'Abre el menú del navegador y elige Instalar aplicación');break;
    case 'logout':close(top);setTimeout(async()=>{await logoutUser();opts.onLogout&&opts.onLogout()},250);break;
    case 'delacc':{const note=top.querySelector('[data-pages]').lastElementChild.querySelector('[data-delnote]');if(note.hidden){note.hidden=false;el.innerHTML=ic('trash',18)+'Confirmar: borrar mi cuenta';break}el.disabled=true;try{await deleteAccount(USER.uid);await logoutUser();opts.onLogout&&opts.onLogout()}catch(err){el.disabled=false;snack('No se pudo eliminar la cuenta. Inténtalo de nuevo.')}break}
-   case 'savename':{const inp=top.querySelector('[data-name]'),v=inp.value.trim();if(!v){inp.focus();break}try{await updateUserProfileData({displayName:v});USER={...USER,displayName:v};refreshPage(top);snack('Nombre actualizado')}catch(err){snack('No se pudo guardar el nombre')}break}
+   case 'savename':{const inp=top.querySelector('[data-name]'),v=inp.value.trim();if(!v){inp.focus();break}try{const upd=await updateUserProfileData({displayName:v});USER={...USER,...upd,displayName:v};refreshPage(top);render();snack('Nombre actualizado')}catch{snack('No se pudo guardar el nombre')}break}
    /* menú contextual */
    case 'm-focus':case 'm-prog':case 'm-done':case 'm-tom':case 'm-edit':case 'm-del':case 'm-dup':case 'm-link':{const p=el.closest('.pop'),x=byId(p.dataset.id);closeMenu();
     if(a==='m-focus'){openFocus(x.id);break}if(a==='m-edit'){openForm(x.ty,x);break}if(a==='m-link'){if(x.link)window.open(x.link,'_blank','noopener');else{openForm(x.ty,x);form.xopen='link';syncForm(stack[stack.length-1])}break}
