@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>StudentHub</title>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#3b82f6" />
+    <meta name="theme-color" content="#fcfbff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -14,19 +14,22 @@
     <link rel="apple-touch-icon" href="/logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..700&display=swap" rel="stylesheet" />
     <script>
       (function() {
         try {
-          var t = localStorage.getItem('app_theme');
-          if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-          var s = localStorage.getItem('app_theme_style') || 'clasica';
-          document.documentElement.setAttribute('data-theme-style', s);
+          var b = JSON.parse(localStorage.getItem('hub_boot') || '{}');
+          var t = b.theme || 'system';
+          var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var h = document.documentElement;
+          h.classList.toggle('dark', dark);
+          h.setAttribute('data-theme', t);
+          h.setAttribute('data-accent', b.accent || 'violeta');
+          h.removeAttribute('data-theme-style');
+          var fonts = { 'Lexend': 1, 'Inter': 1, 'Plus Jakarta Sans': 1, 'DM Sans': 1, 'Atkinson Hyperlegible': 1 };
+          if (b.font === 'Sistema') h.style.setProperty('--hub-font', 'system-ui');
+          else if (b.font && fonts[b.font]) h.style.setProperty('--hub-font', "'" + b.font + "'");
+          if (dark) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0e0e11');
         } catch(e) {}
 
         if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {

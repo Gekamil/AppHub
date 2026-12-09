@@ -42,3 +42,5 @@ release/
 !public/download/StudentHub.apk
 !public/download/StudentHub.ipa
 
+
+.vercel

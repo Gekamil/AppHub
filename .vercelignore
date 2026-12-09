@@ -1,0 +1,15 @@
+android
+ios
+release
+electron
+build
+dist
+design
+extracted_stitch_3
+extracted_stitch_4
+tests
+.agents
+*.zip
+.cloud_accounts_store.json
+.whatsapp_shared_calendars.json
+.whatsapp_synced_tasks.json
