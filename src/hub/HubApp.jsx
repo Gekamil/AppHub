@@ -117,7 +117,7 @@ function Login({ onDone }) {
                 <p className="login-sub">Introduce tu correo para recibir un código de 6 dígitos y elegir una nueva contraseña.</p>
                 <label className="ffield sm"><span>Correo</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" placeholder="tu@correo.com" /></label>
                 {err && <p className="err-t" role="alert">{err}</p>}
-                <button className="filled login-go" disabled={busy}>{busy ? 'Enviando…' : 'Enviar código'}</button>
+                <button key="btn-rec-send" type="submit" className="filled login-go" disabled={busy}>{busy ? 'Enviando…' : 'Enviar código'}</button>
               </>
             ) : (
               <>
@@ -135,7 +135,7 @@ function Login({ onDone }) {
                 <label className="ffield sm"><span>Nueva contraseña</span><input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="new-password" placeholder="Al menos 6 caracteres" /></label>
                 <label className="ffield sm"><span>Repetir nueva contraseña</span><input type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} autoComplete="new-password" placeholder="Repite la nueva contraseña" /></label>
                 {err && <p className="err-t" role="alert">{err}</p>}
-                <button className="filled login-go" disabled={busy}>{busy ? 'Guardando…' : 'Cambiar contraseña'}</button>
+                <button key="btn-rec-save" type="submit" className="filled login-go" disabled={busy}>{busy ? 'Guardando…' : 'Cambiar contraseña'}</button>
                 <div className="login-links">
                   <button type="button" className="txtb" disabled={busy} onClick={sendCode}>Reenviar código</button>
                   <button type="button" className="txtb" disabled={busy} onClick={() => { setRecStep(1); setErr(''); setPreviewCode(''); setRecCode('') }}>Cambiar correo</button>
@@ -150,10 +150,10 @@ function Login({ onDone }) {
               <label className="ffield sm"><span>Correo</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" placeholder="tu@correo.com" /></label>
               <label className="ffield sm"><span>Contraseña</span><input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Al menos 6 caracteres" /></label>
               {mode === 'login' && (
-                <button type="button" className="txtb login-forgot" onClick={openRecover}>¿Has olvidado tu contraseña?</button>
+                <button key="btn-forgot" type="button" className="txtb login-forgot" onClick={openRecover}>¿Has olvidado tu contraseña?</button>
               )}
               {err && <p className="err-t" role="alert">{err}</p>}
-              <button className="filled login-go" disabled={busy}>{busy ? 'Un momento…' : mode === 'login' ? 'Entrar' : 'Crear cuenta'}</button>
+              <button key="btn-login-submit" type="submit" className="filled login-go" disabled={busy}>{busy ? 'Un momento…' : mode === 'login' ? 'Entrar' : 'Crear cuenta'}</button>
               <button type="button" className="txtb login-guest" onClick={guest}>Seguir sin cuenta</button>
             </>
           )}
