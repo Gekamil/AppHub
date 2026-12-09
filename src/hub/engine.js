@@ -127,10 +127,29 @@ function parse(v){
  o.t=o.t?cap(o.t):'';return o}
 
 /* ================= .ics ================= */
-function parseICS(text){const out=[],lines=text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);let ev=null;
- for(const ln of lines){if(ln==='BEGIN:VEVENT')ev={};else if(ln==='END:VEVENT'){if(ev&&ev.start)out.push(ev);ev=null}else if(ev){const i=ln.indexOf(':');if(i<0)continue;const k=ln.slice(0,i).split(';')[0],v=ln.slice(i+1).replace(/\\,/g,',').replace(/\\n/gi,' ').replace(/\\;/g,';');
-  if(k==='SUMMARY')ev.t=v;if(k==='LOCATION')ev.loc=v;if(k==='DTSTART')ev.start=v;if(k==='DTEND')ev.end=v;if(k==='URL')ev.url=v}}
- return out.map(e=>{const a=icsDate(e.start),b=e.end?icsDate(e.end):null;if(!a)return null;const it={day:K(a.d),t:e.t||'Evento',sub:e.loc||'',ty:'ev'};if(a.timed){it.s=a.d.getHours()+a.d.getMinutes()/60;it.e=b&&b.timed&&same(a.d,b.d)?b.d.getHours()+b.d.getMinutes()/60:it.s+1}if(e.url)it.link=e.url;return it}).filter(Boolean)}
+const ICS_DAY={SU:0,MO:1,TU:2,WE:3,TH:4,FR:5,SA:6};
+export function parseICS(text){const out=[],lines=text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);let ev=null;
+ for(const ln of lines){if(ln==='BEGIN:VEVENT')ev={ex:[]};else if(ln==='END:VEVENT'){if(ev&&ev.start)out.push(ev);ev=null}else if(ev){const i=ln.indexOf(':');if(i<0)continue;const k=ln.slice(0,i).split(';')[0],v=ln.slice(i+1).replace(/\\,/g,',').replace(/\\n/gi,' ').replace(/\\;/g,';');
+  if(k==='SUMMARY')ev.t=v;if(k==='LOCATION')ev.loc=v;if(k==='DTSTART')ev.start=v;if(k==='DTEND')ev.end=v;if(k==='URL')ev.url=v;if(k==='RRULE')ev.rrule=v;if(k==='EXDATE')ev.ex.push(...v.split(',').map(z=>icsDate(z)?.d).filter(Boolean).map(K))}}
+ const res=[];
+ out.forEach(e=>{const a=icsDate(e.start),b=e.end?icsDate(e.end):null;if(!a)return;
+  const timed=a.timed,s=timed?a.d.getHours()+a.d.getMinutes()/60:null,end=timed?(b&&b.timed&&same(a.d,b.d)?b.d.getHours()+b.d.getMinutes()/60:s+1):null;
+  const exSet=new Set(e.ex||[]);
+  const make=(d)=>{const k=K(d);if(exSet.has(k))return;const it={day:k,t:e.t||'Evento',sub:e.loc||'',ty:'ev'};if(timed){it.s=s;it.e=Math.min(24,Math.max(s+.25,end))}if(e.url)it.link=e.url;res.push(it)};
+  if(!e.rrule){make(a.d);return}
+  const rp=Object.fromEntries(e.rrule.split(';').map(p=>p.split('=')).filter(z=>z.length===2));
+  const freq=rp.FREQ,interval=Math.max(1,parseInt(rp.INTERVAL||'1',10)||1),count=rp.COUNT?Math.min(120,parseInt(rp.COUNT,10)):120;
+  const until=rp.UNTIL?icsDate(rp.UNTIL)?.d:null,limit=new Date(Math.max(+TODAY,+a.d)+180*864e5);
+  const maxD=until&&until<limit?until:limit;
+  let n=0;
+  if(freq==='WEEKLY'){const by=(rp.BYDAY||'').split(',').map(x=>ICS_DAY[x.slice(-2)]).filter(x=>x!=null);
+   if(by.length){for(let w=0;n<count;w+=interval){const wkStart=addD(monday(a.d),w*7);if(wkStart>maxD)break;
+    for(let off=0;off<7&&n<count;off++){const cur=addD(wkStart,off);if(cur<a.d||cur>maxD)continue;if(by.includes(cur.getDay())){make(cur);n++}}}}
+   else{for(let cur=new Date(a.d);cur<=maxD&&n<count;cur=addD(cur,7*interval)){make(cur);n++}}}
+  else if(freq==='DAILY'){for(let cur=new Date(a.d);cur<=maxD&&n<count;cur=addD(cur,interval)){make(cur);n++}}
+  else if(freq==='MONTHLY'){for(let m=0;n<count;m+=interval){const cur=new Date(a.d.getFullYear(),a.d.getMonth()+m,a.d.getDate());if(cur>maxD)break;make(cur);n++}}
+  else make(a.d)});
+ return res}
 function icsDate(v){const m=String(v).match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);if(!m)return null;const d=m[7]?new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5])):new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));return{d,timed:!!m[4]}}
 function toICS(calId){const z=n=>pad(n),dt=(k,h)=>{const d=FK(k);return `${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}`+(h!=null?`T${z(Math.floor(h))}${z(Math.round(h%1*60))}00`:'')};
  const evs=S.items.filter(x=>sameId(x.cal,calId)).map(x=>['BEGIN:VEVENT',`UID:${x.id}@studenthub`,x.s!=null?`DTSTART:${dt(x.day,x.s)}`:`DTSTART;VALUE=DATE:${dt(x.day)}`,x.s!=null?`DTEND:${dt(x.day,x.e)}`:'',`SUMMARY:${x.t.replace(/,/g,'\\,')}`,x.sub?`LOCATION:${x.sub.replace(/,/g,'\\,')}`:'',x.link?`URL:${x.link}`:'','END:VEVENT'].filter(Boolean).join('\r\n'));
@@ -160,8 +179,13 @@ function createApp(host,opts={}){
  const app=host.querySelector('.app'),layer=host.querySelector('.layer');
  const desk=()=>host.clientWidth>=900;
  const zoom=()=>host.getBoundingClientRect().width/host.offsetWidth||1;
- const vis=x=>!S.hidden.includes(x.cal)&&(ui.role==='all'||x.r===ui.role);
- const onKey=(k,all)=>S.items.filter(x=>x.day===k&&(all||vis(x)));
+ const isHiddenCal=id=>S.hidden.some(z=>sameId(z,id));
+ const vis=x=>!isHiddenCal(x.cal)&&(ui.role==='all'||sameId(x.r,ui.role));
+ const matchesRep=(x,k)=>{if(!x.rep||x.day>=k)return false;const a=FK(x.day),b=FK(k);if((b-TODAY)/864e5>120)return false;
+  if(x.rep==='d')return true;if(x.rep==='w')return a.getDay()===b.getDay();if(x.rep==='m')return a.getDate()===b.getDate();return false};
+ const onKey=(k,all)=>{const direct=S.items.filter(x=>x.day===k&&(all||vis(x)));
+  const extras=S.items.filter(x=>x.rep&&(all||vis(x))&&matchesRep(x,k)&&!direct.some(y=>y.t===x.t&&sameId(y.cal,x.cal)&&y.s===x.s)&&S.items.filter(y=>y.t===x.t&&sameId(y.cal,x.cal)&&y.rep===x.rep&&y.s===x.s).length===1).map(x=>({...x,day:k}));
+  return extras.length?direct.concat(extras):direct};
  const timedOn=k=>onKey(k).filter(x=>x.s!=null).sort((a,b)=>a.s-b.s);
  const looseOn=k=>onKey(k).filter(x=>x.s==null).sort((a,b)=>(a.o??99)-(b.o??99));
  const overdue=()=>overdueAll().filter(vis);
@@ -193,7 +217,7 @@ function createApp(host,opts={}){
    h+=`<div class="blk ${x.ty==='task'?'task':''} ${x.done?'done':''} ${ui.fresh.has(x.id)?'new':''}" data-act="menu" data-drag="blk" data-id="${x.id}" style="${RB(x.r)};left:${(x.s-H0)*PX+20}px;width:${Math.max(MINW,(x.e-x.s)*PX-8)}px;top:${34+L*(desk()?84:96)}px"><b>${ic(itemIcon(x),15)}${esc(x.t)}</b><span>${fmt(x.s)} a ${fmt(x.e)}</span></div>`});
   h+=`<div class="nowm" style="left:${(NOW_H-H0)*PX+16}px"><span>${fmt(NOW_H)}</span></div>`;
   return `<div class="rail" data-rail data-px="${PX}" style="height:${(desk()?42:44)+Math.max(1,lanes.length)*(desk()?84:96)}px"><div class="track" style="width:${(H1-H0)*PX+40}px">${h}</div></div>`}
- function tasksBlock(){
+ function tasksBlock(tvAnim){
   const rank=x=>x.day<TK?0:x.imp&&!x.done?1:x.done?3:2;
   const list=[...overdue(),...timedOn(TK).filter(x=>x.ty==='task'),...looseOn(TK).filter(x=>x.ty==='task')].map((x,i)=>[x,i]).sort((a,b)=>rank(a[0])-rank(b[0])||a[1]-b[1]).map(z=>z[0]);
   const all=onKey(TK,true).filter(x=>x.ty==='task'),done=all.filter(x=>x.done).length;
@@ -206,12 +230,12 @@ function createApp(host,opts={}){
   else if(ui.tv==='board'){const col=(h,c,f)=>{const xs=list.filter(f);return `<div class="bcol" data-col="${c}"><h3>${h}<em>${xs.length}</em></h3>${xs.map(x=>`<div class="bcard" style="--c:${RV(x.r)}" data-act="menu" data-drag="card" data-id="${x.id}"><b>${esc(x.t)}</b><small>${x.s!=null?'A las '+fmt(x.s):esc(x.sub||roleOf(x.r).n)}</small></div>`).join('')}</div>`};
    body=`<div class="board">${col('Por hacer','todo',x=>!x.done&&!x.prog)}${col('En curso','prog',x=>!x.done&&x.prog)}${col('Hecho','done',x=>x.done)}</div>`}
   else body=`<div class="list" data-droplist>${list.map(taskRow).join('')||empty('Nada pendiente en este rol')}</div>`;
-  return `<section class="tasks"><div class="ph"><h2>Tareas</h2>${roleBtn('m-only')}</div>${toggle}<div class="wrow"><div class="wave" data-p="${all.length?done/all.length:0}"></div><span>${done} de ${all.length} hoy</span></div>${body}</section>`}
+  return `<section class="tasks" data-tvswipe><div class="ph"><h2>Tareas</h2>${roleBtn('m-only')}</div>${toggle}<div class="wrow"><div class="wave" data-p="${all.length?done/all.length:0}"></div><span>${done} de ${all.length} hoy</span></div><div class="tasks-body ${tvAnim||''}">${body}</div></section>`}
  function upcoming(){let h='';for(let i=1;i<=3;i++){const k=K(addD(TODAY,i)),xs=[...timedOn(k),...looseOn(k)];if(!xs.length)continue;h+=`<div class="gh">${dayName(k)}</div>`+xs.map(row).join('')}
   return `<section class="up"><div class="sec-h"><h2>Próximos días</h2><button class="txtb" data-act="view" data-v="cal">Calendario</button></div><div class="list">${h||empty('Nada en los próximos días')}</div></section>`}
- function hoy(){const nx=timedOn(TK).find(x=>x.ty==='ev'&&x.s>NOW_H);
+ function hoy(tvAnim){const nx=timedOn(TK).find(x=>x.ty==='ev'&&x.s>NOW_H);
   const next=nx?`<section class="next"><small>Empieza en ${Math.round((nx.s-NOW_H)*60)} minutos</small><h2>${esc(nx.t)}</h2><p>${fmt(nx.s)} a ${fmt(nx.e)}${nx.sub?', '+esc(nx.sub):''}</p><div class="bg2"><button class="ton" data-act="openlink" data-id="${nx.id}">${ic('link',20)}${nx.link?'Abrir enlace':'Añadir enlace'}</button><button class="fil" data-act="focus" data-id="${nx.id}">${ic('focus',20)}Focus</button></div></section>`:`<section class="next"><small>${timedOn(TK).some(x=>x.ty==='ev')?'Sin más eventos hoy':'Sin eventos hoy'}</small><h2>${!timedOn(TK).some(x=>x.ty==='ev')?'Día libre':NOW_H>=20?'Noche libre':NOW_H>=14?'Tarde libre':'Resto del día libre'}</h2><p>Buen momento para avanzar tareas</p></section>`;
-  return `${header('Hoy',desk()?`${WD[TODAY.getDay()]}, ${TODAY.getDate()} de ${MONTHS[TODAY.getMonth()]}`:WD[TODAY.getDay()],cookie(TODAY.getDate()))}<div class="hoy-grid">${next}<section class="railbox"><div class="sec-h"><h2>Tu día</h2><button class="txtb" data-act="organize">Encajar tareas</button></div>${railHTML()}</section>${tasksBlock()}${upcoming()}</div>`}
+  return `${header('Hoy',desk()?`${WD[TODAY.getDay()]}, ${TODAY.getDate()} de ${MONTHS[TODAY.getMonth()]}`:WD[TODAY.getDay()],cookie(TODAY.getDate()))}${calFilterChips(true)}<div class="hoy-grid">${next}<section class="railbox"><div class="sec-h"><h2>Tu día</h2><button class="txtb" data-act="organize">Encajar tareas</button></div>${railHTML()}</section>${tasksBlock(tvAnim)}${upcoming()}</div>`}
 
  /* ---------- CALENDARIO ---------- */
  function dayDots(k){const ev=onKey(k).slice(0,3);return ev.length?`<span class="sd-dots">${ev.map(x=>`<i style="background:${RV(x.r)}"></i>`).join('')}</span>`:'<span class="sd-dots"></span>'}
@@ -243,23 +267,25 @@ function createApp(host,opts={}){
   const ctrl=`<div class="wbar"><div class="mseg" role="group" aria-label="Formato semanal">${[['lateral','Lateral'],['lista','Lista']].map(([k,l])=>`<button class="${ui.weekMob===k?'on':''}" data-act="wmob" data-v="${k}">${l}</button>`).join('')}</div><button class="txtb" data-act="addday" data-k="${K(ui.cursor)}">${ic('plus',16)}Añadir</button></div>`;
   return ctrl+dayStripHTML(days,ui.cursor)+(ui.weekMob==='lista'?weekList():weekLateral())}
  const dayList=k=>`<div class="list">${[...timedOn(k),...looseOn(k)].map(row).join('')||empty('Día libre')}</div>`;
- function calFilterChips(){if(ui.role==='all'&&!S.hidden.length)return '';
-  const rc=ui.role!=='all'?`<button class="cal-chip" data-act="setrole" data-r="all" title="Quitar filtro de rol"><i style="background:${RV(ui.role)}"></i>${esc(roleOf(ui.role).n)} ${ic('x',13)}</button>`:'';
-  const cc=S.hidden.length?`<button class="cal-chip" data-act="calmenu">${ic('layers',14)}${S.hidden.length} ${S.hidden.length>1?'calendarios ocultos':'calendario oculto'}</button>`:'';
+ function calFilterChips(hiddenOnly){
+  const hiddenCals=S.cals.filter(c=>isHiddenCal(c.id));
+  if((hiddenOnly||ui.role==='all')&&!hiddenCals.length)return '';
+  const rc=!hiddenOnly&&ui.role!=='all'?`<button class="cal-chip" data-act="setrole" data-r="all" title="Quitar filtro de rol"><i style="background:${RV(ui.role)}"></i>${esc(roleOf(ui.role).n)} ${ic('x',13)}</button>`:'';
+  const cc=hiddenCals.map(c=>{const cnt=S.items.filter(x=>sameId(x.cal,c.id)).length;return `<button class="cal-chip warn" data-act="unhide" data-c="${esc(c.id)}" title="Mostrar este calendario"><i style="background:${CV(c.id)}"></i>Oculto: ${esc(c.n)}${cnt?` (${cnt})`:''} · Mostrar</button>`}).join('');
   return `<div class="cal-filter">${rc}${cc}</div>`}
- function cal(anim){const c=ui.cursor;let title,body;
+ function cal(anim,dayAnim){const c=ui.cursor;let title,body;
   if(ui.mode==='mes')title=`${cap(MONTHS[c.getMonth()])}${c.getFullYear()!==TODAY.getFullYear()||desk()?` <span>${c.getFullYear()}</span>`:''}`;
   else if(ui.mode==='semana'){const m=monday(c),e=addD(m,6);title=`${m.getDate()}${m.getMonth()!==e.getMonth()?' '+MONTHS[m.getMonth()].slice(0,3):''} a ${e.getDate()} <span>${MONTHS[e.getMonth()].slice(0,3)}</span>`}
   else title=`${cap(WD[c.getDay()])} <span>${c.getDate()}</span>`;
   const nav=d=>`<button class="icb ${d}" data-act="prev" aria-label="Anterior">${ic('cl')}</button><button class="icb ${d}" data-act="next" aria-label="Siguiente">${ic('cr')}</button>${K(c)!==TK?`<button class="txtb ${d}" data-act="today">Hoy</button>`:''}`;
   const seg=d=>`<div class="cbg ${d}" role="group" aria-label="Vista">${[['dia','Día'],['semana','Semana'],['mes','Mes']].map(([k,l])=>`<button class="${ui.mode===k?'on':''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>`;
   const calBtn=`<button class="icb ${S.hidden.length?'on':''}" data-act="calmenu" aria-haspopup="menu" aria-label="Calendarios visibles" title="Calendarios visibles">${ic('layers',18)}</button>`;
-  if(ui.mode==='mes')body=monthHTML(anim)+(desk()?'':`<div class="sec-h"><h2>${dayName(K(c))}</h2><button class="txtb" data-act="addday" data-k="${K(c)}">${ic('plus',16)}Añadir</button></div>${dayList(K(c))}`);
+  if(ui.mode==='mes')body=monthHTML()+(desk()?'':`<div class="day-anim ${dayAnim||''}"><div class="sec-h"><h2>${dayName(K(c))}</h2><button class="txtb" data-act="addday" data-k="${K(c)}">${ic('plus',16)}Añadir</button></div>${dayList(K(c))}</div>`);
   else if(ui.mode==='semana')body=desk()?weekGrid():weekMobile();
-  else{const m=monday(c);body=dayStripHTML(Array.from({length:7},(_,i)=>addD(m,i)),c)+`<div class="sec-h"><h2>${dayName(K(c))}</h2><button class="txtb" data-act="addday" data-k="${K(c)}">${ic('plus',16)}Añadir</button></div>`+dayList(K(c))}
+  else{const m=monday(c);body=dayStripHTML(Array.from({length:7},(_,i)=>addD(m,i)),c)+`<div class="day-anim ${dayAnim||''}"><div class="sec-h"><h2>${dayName(K(c))}</h2><button class="txtb" data-act="addday" data-k="${K(c)}">${ic('plus',16)}Añadir</button></div>${dayList(K(c))}</div>`}
   return `<header class="calh"><h1>${title}</h1>${seg('d-only')}${nav('d-only')}<span class="sp"></span>${calBtn}${roleBtn('m-only',true)}${hubPill()}<button class="hubbtn d-only" data-act="hub" aria-label="Preguntar a Hub (Ctrl K)" title="Pregunta a Hub o busca (Ctrl K)">${mark(44)}</button></header><div class="calbar">${seg('')}${nav('')}</div>${calFilterChips()}<div class="calbody ${anim||''}" data-swipe>${body}</div>`}
- function side(){if(ui.view!=='cal'||ui.mode!=='mes')return '<aside class="side"></aside>';const k=K(ui.cursor),l=looseOn(TK).filter(x=>!x.done&&x.ty==='task');
-  return `<aside class="side"><div class="side-h">${cookie(ui.cursor.getDate(),'sm','noop')}<div class="tx"><h2>${dayName(k)}</h2><p>${cap(WD[ui.cursor.getDay()])}, ${ui.cursor.getDate()} de ${MONTHS[ui.cursor.getMonth()]}</p></div><button class="icb" data-act="addday" data-k="${k}" aria-label="Añadir este día" title="Añadir este día">${ic('plus',18)}</button></div>${dayList(k)}
+ function side(dayAnim){if(ui.view!=='cal'||ui.mode!=='mes')return '<aside class="side"></aside>';const k=K(ui.cursor),l=looseOn(TK).filter(x=>!x.done&&x.ty==='task');
+  return `<aside class="side"><div class="day-anim ${dayAnim||''}"><div class="side-h">${cookie(ui.cursor.getDate(),'sm','noop')}<div class="tx"><h2>${dayName(k)}</h2><p>${cap(WD[ui.cursor.getDay()])}, ${ui.cursor.getDate()} de ${MONTHS[ui.cursor.getMonth()]}</p></div><button class="icb" data-act="addday" data-k="${k}" aria-label="Añadir este día" title="Añadir este día">${ic('plus',18)}</button></div>${dayList(k)}</div>
   <div class="sec-h"><h2>Sin hora hoy</h2><button class="txtb" data-act="organize">Encajar</button></div><div class="list">${l.map(taskRow).join('')||empty('Todo encajado')}</div></aside>`}
 
  /* ---------- NOTICIAS ---------- */
@@ -294,7 +320,7 @@ function createApp(host,opts={}){
   <div class="rh">Roles<button class="txtb" style="height:30px" data-act="settings" data-to="roles">Gestionar</button></div>
   ${[{id:'all',n:'Todos'},...S.roles].map(r=>`<button class="rrow ${ui.role===r.id?'on':''}" data-act="role" data-r="${r.id}"><i style="background:${r.id==='all'?'var(--onv)':RV(r.id)}"></i><span class="nm">${esc(r.n)}</span>${r.id!=='all'?`<em>${cnt(r.id)}</em>`:''}</button>`).join('')}
   <div class="rh">Calendarios<button class="txtb" style="height:30px" data-act="settings" data-to="cals">Gestionar</button></div>
-  ${S.cals.map(c=>`<button class="rrow" data-act="calvis" data-c="${c.id}" aria-pressed="${!S.hidden.includes(c.id)}"><span class="cbx ${S.hidden.includes(c.id)?'':'on'}" style="--c:${CV(c.id)}">${TICK}</span><span class="nm">${esc(c.n)}</span></button>`).join('')}
+  ${S.cals.map(c=>{const hid=isHiddenCal(c.id);return `<button class="rrow ${hid?'hid':''}" data-act="calvis" data-c="${c.id}" aria-pressed="${!hid}" title="${hid?'Pulsa para mostrar':'Pulsa para ocultar'}"><span class="cbx ${hid?'':'on'}" style="--c:${CV(c.id)}">${TICK}</span><span class="nm">${esc(c.n)}</span>${hid?'<em>Oculto</em>':''}</button>`}).join('')}
   <button class="me" data-act="settings"><span class="avatar">${initials()}</span><div><b>${esc(userName())}</b><span style="${isGuest()?'color:var(--onv)':''}">${isGuest()?'Sin cuenta':'Sincronizado'}</span></div></button></nav>`}
  function bnav(){return `<nav class="bnav" aria-label="Navegación">${[['hoy','Hoy','today'],['cal','Calendario','cal'],['news','Noticias','news']].map(([k,l,i])=>`<button class="ni ${ui.view===k?'on':''}" data-act="view" data-v="${k}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>
   <div class="fscrim" data-act="fab"></div><div class="fmenu" role="menu"><button data-act="new" data-k="hub" role="menuitem">${mark(24)}Preguntar a Hub</button><button data-act="new" data-k="focus" role="menuitem">${ic('focus')}Sesión de Focus</button><button data-act="new" data-k="ev" role="menuitem">${ic('event')}Evento</button><button data-act="new" data-k="task" role="menuitem">${ic('task')}Tarea</button></div>
@@ -303,9 +329,9 @@ function createApp(host,opts={}){
   if(drag)return;
   const sc=app.querySelector('.scroll'),top=sc?sc.scrollTop:0,rl=app.querySelector('[data-rail]'),rx=rl?rl.scrollLeft:null,sd=app.querySelector('.side'),stop=sd?sd.scrollTop:0;
   app.dataset.view=ui.view;app.dataset.mode=ui.mode;
-  const v=ui.view==='hoy'?hoy():ui.view==='cal'?cal(opts.anim):news();
+  const v=ui.view==='hoy'?hoy(opts.tvAnim):ui.view==='cal'?cal(opts.anim,opts.dayAnim):news();
   const order=['hoy','cal','news'],dir=opts.switch?(order.indexOf(ui.view)>=order.indexOf(ui.prev)?'enter':'enter-b'):'';
-  app.innerHTML=rnav()+`<main class="main"><div class="scroll"><div class="${dir}">${v}</div></div></main>`+side()+bnav();
+  app.innerHTML=rnav()+`<main class="main"><div class="scroll"><div class="${dir}">${v}</div></div></main>`+side(opts.dayAnim)+bnav();
   const s2=app.querySelector('.scroll');if(!opts.switch)s2.scrollTop=top;
   const s3=app.querySelector('.side');if(s3)s3.scrollTop=stop;
   app.querySelectorAll('.wave').forEach(w=>{const W=w.clientWidth||300,p=+w.dataset.p,end=Math.max(8,(W-16)*p);let d='';for(let x=0;x<=end;x+=2)d+=(x?'L':'M')+x+' '+(8+3*Math.sin(x/22*2*Math.PI)).toFixed(2);w.innerHTML=`<svg width="${W}" height="16" viewBox="0 0 ${W} 16" aria-hidden="true"><path class="wv" d="${d}"/>${end<W-16?`<line class="tr" x1="${end+10}" y1="8" x2="${W-9}" y2="8"/>`:''}<circle cx="${W-3}" cy="8" r="3"/></svg>`});
@@ -420,7 +446,7 @@ function createApp(host,opts={}){
  function roleMenu(el){layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop';p.dataset.owner='rolemenu';p.setAttribute('role','menu');p.style.width='230px';
   p.innerHTML=[{id:'all',n:'Todos los roles'},...S.roles].map(r=>`<button class="${ui.role===r.id?'sel':''}" data-act="setrole" data-r="${r.id}" role="menuitemradio" aria-checked="${ui.role===r.id}"><span class="rk" style="background:${r.id==='all'?'var(--onv)':RV(r.id)}"></span>${esc(r.n)}${ui.role===r.id?ic('check',18):''}</button>`).join('')+`<hr><button data-act="settings" data-to="roles">${ic('tag',20)}Gestionar roles</button>`;place(el,p)}
  function calMenu(el){layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop';p.dataset.owner='calmenu';p.setAttribute('role','menu');p.style.width='245px';
-  p.innerHTML=S.cals.map(c=>{const on=!S.hidden.includes(c.id);return `<button class="${on?'sel':''}" data-act="calvis" data-c="${c.id}" role="menuitemcheckbox" aria-checked="${on}"><span class="rk sq" style="background:${CV(c.id)}"></span>${esc(c.n)}${on?ic('check',18):''}</button>`}).join('')+`<hr><button data-act="settings" data-to="cals">${ic('layers',20)}Gestionar calendarios</button>`;place(el,p)}
+  p.innerHTML=S.cals.map(c=>{const on=!isHiddenCal(c.id);return `<button class="${on?'sel':''}" data-act="calvis" data-c="${c.id}" role="menuitemcheckbox" aria-checked="${on}"><span class="rk sq" style="background:${CV(c.id)}"></span>${esc(c.n)}${on?ic('check',18):''}</button>`}).join('')+`<hr><button data-act="settings" data-to="cals">${ic('layers',20)}Gestionar calendarios</button>`;place(el,p)}
  function closeMenu(){const p=layer.querySelector('.pop');if(p){p.classList.add('out');setTimeout(()=>p.remove(),180)}}
 
  /* ---------- focus ---------- */
@@ -502,7 +528,7 @@ function createApp(host,opts={}){
    <div class="sl"><div class="sr"><span class="si">${ic('chat',20)}</span><div class="tx"><div class="tt">Correo</div><div class="ts">${esc(USER.email)}</div></div></div></div>
    <div class="sl"><button class="sr red" data-act="logout"><span class="si">${ic('out',20)}</span><div class="tx"><div class="tt">Cerrar sesión</div></div></button></div>
    <div class="pacts" style="justify-content:flex-start"><button class="tonal danger-b" data-act="delacc">${ic('trash',18)}Eliminar mi cuenta</button></div><p class="note" data-delnote hidden style="margin-top:10px">Se borrarán tu cuenta y todos tus datos de la nube. No se puede deshacer. Pulsa otra vez para confirmar.</p>`}
-  if(id==='cals')return back('Calendarios y enlaces')+`<div class="sl">${S.cals.map(c=>`<button class="sr" data-act="push" data-to="cal:${c.id}"><span class="bigdot" style="background:${CV(c.id)}"></span><div class="tx"><div class="tt">${esc(c.n)}</div><div class="ts">${{own:'Tuyo',sub:'Suscrito con enlace',ics:'Importado de un archivo',shared:'Compartido contigo'}[c.ty]}, ${S.items.filter(x=>x.cal===c.id).length} elementos${S.hidden.includes(c.id)?', oculto':''}</div></div><span class="sv">${ic('cr',18)}</span></button>`).join('')}</div>
+  if(id==='cals')return back('Calendarios y enlaces')+`<div class="sl">${S.cals.map(c=>{const hid=isHiddenCal(c.id),cnt=S.items.filter(x=>sameId(x.cal,c.id)).length;return `<button class="sr" data-act="push" data-to="cal:${c.id}"><span class="bigdot" style="background:${CV(c.id)}"></span><div class="tx"><div class="tt">${esc(c.n)}${hid?'<span class="cal-hid-badge">Oculto</span>':''}</div><div class="ts">${{own:'Tuyo',sub:'Suscrito con enlace',ics:'Importado de un archivo',shared:'Compartido contigo'}[c.ty]}, ${cnt} elementos${hid?' · pulsa para mostrar':''}</div></div><span class="sv">${ic('cr',18)}</span></button>`}).join('')}</div>
    <div class="sec-h"><h2>Añadir</h2></div>
    <label class="ffield sm"><span>Calendario nuevo</span><input data-newcal placeholder="Trabajo, Idiomas, Club de lectura…" autocomplete="off"></label><div class="pacts" style="margin:-2px 0 18px"><button class="filled" data-act="addcal">Crear calendario</button></div>
    <div class="sl"><button class="sr" data-act="importics"><span class="si">${ic('ul',20)}</span><div class="tx"><div class="tt">Importar archivo .ics</div><div class="ts">Exportado de Google, Outlook, iCloud o Moodle</div></div></button></div>
@@ -510,10 +536,10 @@ function createApp(host,opts={}){
    <div class="pacts" style="margin:-2px 0 18px"><button class="filled" data-act="subscribe">Suscribirse</button></div>
    <label class="ffield sm"><span>Unirse con un código</span><input data-join placeholder="HUB-CAL-8F42-9D17" autocomplete="off" style="text-transform:uppercase"></label><div class="err-t" data-joinerr hidden></div>
    <div class="pacts" style="margin:-2px 0 18px"><button class="filled" data-act="join">Unirse</button></div>`;
-  if(id.startsWith('cal:')){const c=S.cals.find(z=>z.id===id.slice(4));if(!c)return back('Calendario');const n=S.items.filter(x=>x.cal===c.id).length;
+  if(id.startsWith('cal:')){const c=S.cals.find(z=>sameId(z.id,id.slice(4)));if(!c)return back('Calendario');const n=S.items.filter(x=>sameId(x.cal,c.id)).length,hid=isHiddenCal(c.id);
    return back(esc(c.n))+`<label class="ffield sm"><span>Nombre</span><input data-calname="${c.id}" value="${esc(c.n)}" autocomplete="off"></label>
    <div class="sec-h"><h2>Color</h2></div>${swatches('calhue',c.h)}
-   <div class="sl"><div class="sr"><div class="tx"><div class="tt">Mostrar en el calendario</div><div class="ts">${n} elementos</div></div>${sw(!S.hidden.includes(c.id),'calvis',`data-c="${c.id}"`)}</div></div>
+   <div class="sl"><div class="sr"><div class="tx"><div class="tt">Mostrar en el calendario</div><div class="ts">${n} elementos${hid?' · actualmente oculto':''}</div></div>${sw(!hid,'calvis',`data-c="${c.id}"`)}</div></div>
    ${c.ty==='sub'?`<div class="sec-h"><h2>Suscripción</h2></div><div class="linkbox"><code>${esc(c.url)}</code><button class="tonal" style="height:40px;padding:0 14px" data-act="refreshsub" data-c="${c.id}">Actualizar</button></div><div class="err-t" data-suberr hidden></div>`:''}
    ${c.ty==='own'?`<div class="sec-h"><h2>Compartir</h2></div>${c.code?`<p class="note">Quien tenga este código verá este calendario y sus cambios.</p><div class="linkbox"><code>${esc(c.code)}</code><button class="tonal" style="height:40px;padding:0 14px" data-act="copy" data-v="${esc(c.code)}">${ic('copy',18)}Copiar</button></div><div class="pacts" style="justify-content:flex-start;margin:0 0 16px"><button class="txtb" style="color:var(--err)" data-act="unshare" data-c="${c.id}">Dejar de compartir</button></div>`:`<p class="note">Crea un código para que otras personas puedan ver este calendario.</p><div class="pacts" style="justify-content:flex-start;margin:0 0 16px"><button class="tonal" data-act="mkshare" data-c="${c.id}">${ic('link',18)}Crear código para compartir</button></div>`}`:c.ty==='shared'?`<div class="sec-h"><h2>Compartido contigo</h2></div><div class="linkbox"><code>${esc(c.code)}</code></div>`:''}
    <div class="sl"><button class="sr" data-act="exportics" data-c="${c.id}"><span class="si">${ic('dl',20)}</span><div class="tx"><div class="tt">Descargar como .ics</div><div class="ts">Para abrirlo en Google, Outlook o iCloud</div></div></button></div>
@@ -618,7 +644,10 @@ function createApp(host,opts={}){
   addEventListener('pointermove',mv);addEventListener('pointerup',up)});
  /* deslizar el calendario (mes, semana o día) en el móvil */
  host.addEventListener('pointerdown',e=>{const m=e.target.closest('[data-swipe]');if(!m||desk()||e.target.closest('.li.swipe,.wlat'))return;const x0=e.clientX,y0=e.clientY;
-  const up=ev=>{removeEventListener('pointerup',up);if(drag)return;const dx=ev.clientX-x0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(ev.clientY-y0)*1.5){const c=ui.cursor,s=dx<0?1:-1;ui.cursor=ui.mode==='mes'?new Date(c.getFullYear(),c.getMonth()+s,1):addD(c,ui.mode==='semana'?7*s:s);render({anim:s>0?'go-l':'go-r'});justDragged=true;setTimeout(()=>justDragged=false,60)}};addEventListener('pointerup',up)});
+  const up=ev=>{removeEventListener('pointerup',up);if(drag)return;const dx=ev.clientX-x0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(ev.clientY-y0)*1.5){const c=ui.cursor,s=dx<0?1:-1;ui.cursor=ui.mode==='mes'?new Date(c.getFullYear(),c.getMonth()+s,1):addD(c,ui.mode==='semana'?7*s:s);render({anim:s>0?'go-l':'go-r',dayAnim:s>0?'go-l':'go-r'});justDragged=true;setTimeout(()=>justDragged=false,60)}};addEventListener('pointerup',up)});
+ /* deslizar entre Hoy, Todas y Tablero en Tareas */
+ host.addEventListener('pointerdown',e=>{const tb=e.target.closest('[data-tvswipe]');if(!tb||e.target.closest('.li.swipe,[data-drag],button,input,textarea'))return;if(ui.tv==='board'&&e.target.closest('.board')&&!desk())return;const x0=e.clientX,y0=e.clientY;
+  const up=ev=>{removeEventListener('pointerup',up);if(drag)return;const dx=ev.clientX-x0;if(Math.abs(dx)>56&&Math.abs(dx)>Math.abs(ev.clientY-y0)*1.4){const order=['list','all','board'],idx=order.indexOf(ui.tv),next=order[idx+(dx<0?1:-1)];if(!next)return;ui.tv=next;render({tvAnim:dx<0?'go-l':'go-r'});justDragged=true;setTimeout(()=>justDragged=false,60)}};addEventListener('pointerup',up)});
 
  /* ---------- calendarios: importar y suscribirse ---------- */
  function addCalendarFrom(items,name,ty,url){const used=S.cals.map(c=>c.h),h=HUE_KEYS.find(k=>!used.includes(k))||'teal',id='c'+(uid());S.cals.push({id,n:name,h,ty,...(url?{url}:{})});items.forEach(it=>S.items.push({id:uid(),r:(S.roles[0]||NO_ROLE).id,cal:id,...it}));return id}
@@ -633,21 +662,22 @@ function createApp(host,opts={}){
   if(!el)return;const a=el.dataset.act,top=stack[stack.length-1];
   switch(a){
    case 'view':go(el.dataset.v);break;
-   case 'today':ui.cursor=new Date(TODAY);if(ui.view==='news')go('hoy');else render();break;
+   case 'today':{const curK=K(ui.cursor),dir=curK===TK?'':(TK>curK?'go-l':'go-r');ui.cursor=new Date(TODAY);if(ui.view==='news')go('hoy');else render({anim:dir,dayAnim:dir});break}
    case 'noop':break;
    case 'role':ui.role=el.dataset.r;render();break;
    case 'rolemenu':e.stopPropagation();roleMenu(el);break;
    case 'calmenu':e.stopPropagation();calMenu(el);break;
    case 'setrole':ui.role=el.dataset.r;closeMenu();render();break;
-   case 'tv':ui.tv=el.dataset.v;render();break;
-   case 'mode':ui.mode=el.dataset.v;render({switch:false});break;
-   case 'wmob':ui.weekMob=el.dataset.v;try{localStorage.setItem('hub_week_mob',ui.weekMob)}catch{}render({switch:false});break;
+   case 'tv':{const v=el.dataset.v,order=['list','all','board'];if(ui.tv===v)break;const dir=order.indexOf(v)>order.indexOf(ui.tv)?'go-l':'go-r';ui.tv=v;render({tvAnim:dir});break}
+   case 'mode':{const v=el.dataset.v,order=['dia','semana','mes'];if(ui.mode===v)break;const dir=order.indexOf(v)>order.indexOf(ui.mode)?'go-l':'go-r';ui.mode=v;render({switch:false,anim:dir});break}
+   case 'wmob':ui.weekMob=el.dataset.v;try{localStorage.setItem('hub_week_mob',ui.weekMob)}catch{}render({switch:false,anim:'go-l'});break;
    case 'addday':openForm('ev',null,{day:el.dataset.k});break;
    case 'slotadd':{const hr=el.getBoundingClientRect(),hh=+el.dataset.hh,h0=+el.dataset.h0,y=(e.clientY-hr.top)/zoom(),s=Math.min(23.5,Math.max(h0,snap15(h0+y/hh)));openForm('ev',null,{day:el.dataset.day,time:s});break}
-   case 'pick':{const d=FK(el.dataset.k),old=ui.cursor,moved=d.getMonth()!==old.getMonth();ui.cursor=d;render({anim:moved?(d>old?'go-l':'go-r'):''});break}
-   case 'pickday':ui.cursor=FK(el.dataset.k);ui.mode='dia';render();break;
-   case 'prev':case 'next':{const s=a==='next'?1:-1,c=ui.cursor;ui.cursor=ui.mode==='mes'?new Date(c.getFullYear(),c.getMonth()+s,1):addD(c,ui.mode==='semana'?7*s:s);render({anim:s>0?'go-l':'go-r'});break}
-   case 'calvis':{const c=el.dataset.c;S.hidden=S.hidden.includes(c)?S.hidden.filter(z=>z!==c):[...S.hidden,c];commit();if(layer.querySelector('.pop')){const prev=el.closest('.pop');if(prev){const btn=app.querySelector('[data-act=calmenu]');if(btn)calMenu(btn)}}break}
+   case 'pick':{const d=FK(el.dataset.k),old=ui.cursor,moved=d.getMonth()!==old.getMonth(),dir=d>old?'go-l':d<old?'go-r':'';ui.cursor=d;render({anim:moved?dir:'',dayAnim:dir});break}
+   case 'pickday':ui.cursor=FK(el.dataset.k);ui.mode='dia';render({anim:'go-r',dayAnim:'go-r'});break;
+   case 'prev':case 'next':{const s=a==='next'?1:-1,c=ui.cursor;ui.cursor=ui.mode==='mes'?new Date(c.getFullYear(),c.getMonth()+s,1):addD(c,ui.mode==='semana'?7*s:s);render({anim:s>0?'go-l':'go-r',dayAnim:s>0?'go-l':'go-r'});break}
+   case 'calvis':{const c=String(el.dataset.c);S.hidden=isHiddenCal(c)?S.hidden.filter(z=>!sameId(z,c)):[...S.hidden,c];commit();if(layer.querySelector('.pop')){const prev=el.closest('.pop');if(prev){const btn=app.querySelector('[data-act=calmenu]');if(btn)calMenu(btn)}}break}
+   case 'unhide':{const c=String(el.dataset.c);S.hidden=S.hidden.filter(z=>!sameId(z,c));commit();snack('Calendario visible');break}
    case 'ntab':ui.newsTab=el.dataset.v;ui.open=null;render();break;
    case 'nopen':if(e.target.closest('button'))break;{const id=el.dataset.id,was=ui.open===id;app.querySelectorAll('.ncard').forEach(c=>c.setAttribute('aria-expanded','false'));el.setAttribute('aria-expanded',String(!was));ui.open=was?null:id;break}
    case 'nread':{const n=findNews(el.dataset.id);if(!n)break;if(!S.read.includes(n.id))S.read=[...S.read.slice(-200),n.id];S.interest[n.c]=(S.interest[n.c]||0)+.5;save();if(n.url)window.open(n.url,'_blank','noopener');render();break}

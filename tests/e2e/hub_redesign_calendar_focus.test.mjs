@@ -228,4 +228,51 @@ describe('StudentHub Redesign: Input Focus, Sync Reset & Calendario Upgrades', (
       global.fetch = origFetch
     }
   })
+
+  it('parseICS expands RRULE weekly events cleanly and S.hidden / view animations are wired', async () => {
+    setupBrowserGlobals()
+    const vite = await getVite()
+    const { parseICS } = await vite.ssrLoadModule('/src/hub/engine.js')
+    const { applyRemote } = await vite.ssrLoadModule('/src/hub/store.js')
+
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'DTSTART:20261207T090000',
+      'DTEND:20261207T103000',
+      'SUMMARY:Algoritmos',
+      'LOCATION:Aula 1.2',
+      'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4',
+      'EXDATE:20261209T090000',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n')
+    const evs = parseICS(ics)
+    assert.strictEqual(evs.length, 3, 'COUNT=4 minus 1 EXDATE yields 3 recurring occurrences')
+    assert.deepStrictEqual(
+      evs.map((e) => e.day),
+      ['2026-12-07', '2026-12-14', '2026-12-16']
+    )
+    assert.strictEqual(evs[0].s, 9)
+    assert.strictEqual(evs[0].e, 10.5)
+
+    // applyRemote normalizes S.hidden and prunes stale IDs
+    const mockS = {
+      items: [],
+      roles: [{ id: 'University', name: 'Universidad' }],
+      cals: [{ id: 'cal-default', n: 'Personal' }, { id: 'cal-university', n: 'Universidad' }],
+      hidden: [],
+    }
+    applyRemote(mockS, { prefs: { hidden: ['cal-university', 'stale-deleted-cal', 'cal-university'] } })
+    assert.deepStrictEqual(mockS.hidden, ['cal-university'])
+
+    const css = fs.readFileSync(path.join(root, 'src/hub/hub.css'), 'utf8')
+    const eng = fs.readFileSync(path.join(root, 'src/hub/engine.js'), 'utf8')
+    assert.match(css, /\.calbody\.go-l,\.tasks-body\.go-l,\.day-anim\.go-l/)
+    assert.match(css, /\.cal-chip\.warn/)
+    assert.match(eng, /case 'unhide':/)
+    assert.match(eng, /\[data-tvswipe\]/)
+    assert.match(eng, /order=\['dia','semana','mes'\]/)
+    assert.match(eng, /order=\['list','all','board'\]/)
+  })
 })

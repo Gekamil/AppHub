@@ -96,7 +96,11 @@ export const fromOld = (t, fallbackRole) => {
     id: t.id, day: String(t.date || '').slice(0, 10) || K(new Date()), t: t.title || 'Sin título', sub: t.location || '', r: String(t.context || t.roleId || fallbackRole || ''),
     ty, cal: String(t.calendarId || 'cal-default'), done: !!t.completed || t.status === 'done', prog: t.status === 'in_progress' ? 1 : 0, _src: t,
   }
-  if (s != null) { x.s = s; x.e = end != null && end > s ? end : s + (dur || 1) } else x.dur = dur || 0.5
+  if (s != null && Number.isFinite(s) && s >= 0 && s < 24) {
+    x.s = s
+    const fallbackEnd = Math.min(24, s + (dur || 1))
+    x.e = end != null && Number.isFinite(end) && end > s ? Math.min(24, end) : fallbackEnd
+  } else x.dur = dur || 0.5
   if (desc) x.notes = desc
   if (t.link || t.url) x.link = t.link || t.url
   if (t.priority === 'high' || t.important) x.imp = true
@@ -132,13 +136,17 @@ const readRoles = () => { try { const r = JSON.parse(localStorage.getItem('app_s
 export function loadState(user) {
   const roles = readRoles().map(roleFromOld)
   const first = roles[0]?.id
+  const cals = getUserCalendars(user).map(calFromOld)
   let prefs = {}
   try { prefs = JSON.parse(localStorage.getItem(prefsKey(user)) || '{}') } catch (e) {}
-  return {
+  const base = {
     items: getUserTasks(user).filter((t) => t && t.id != null).map((t) => fromOld(t, first)),
-    roles, cals: getUserCalendars(user).map(calFromOld),
+    roles, cals,
     ...DEFAULT_PREFS(), ...prefs,
   }
+  const calIds = new Set(cals.map((c) => String(c.id)))
+  base.hidden = Array.isArray(base.hidden) ? [...new Set(base.hidden.map(String))].filter((id) => calIds.has(id)) : []
+  return base
 }
 
 /* ---------- guardar y sincronizar ---------- */
@@ -213,6 +221,8 @@ export function applyRemote(S, patch) {
   if (patch.calendars) S.cals = patch.calendars.map(calFromOld)
   if (patch.tasks) S.items = patch.tasks.filter((t) => t && t.id != null).map((t) => fromOld(t, S.roles[0]?.id))
   if (patch.prefs) PREF_KEYS.forEach((k) => { if (patch.prefs[k] !== undefined) S[k] = patch.prefs[k] })
+  const calIds = new Set(S.cals.map((c) => String(c.id)))
+  S.hidden = Array.isArray(S.hidden) ? [...new Set(S.hidden.map(String))].filter((id) => calIds.has(id)) : []
 }
 
 export { calToOld, calFromOld }
