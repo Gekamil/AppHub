@@ -18,6 +18,7 @@ import path from 'path'
 import fs from 'fs'
 import http from 'http'
 import https from 'https'
+import crypto from 'crypto'
 import { FALLBACK_NEWS, generateDailyNews, CATEGORY_METADATA } from '../src/services/newsService.js'
 
 let liveNewsCache = null
@@ -551,6 +552,43 @@ function saveCloudAccountsStore(store) {
 
 let cloudAccountsMap = loadCloudAccountsStore()
 const userCloudSseClients = new Map() // cleanEmail -> Set<res>
+const recoveryCodesMap = new Map() // cleanEmail -> { code, expiresAt, attempts }
+
+async function sendRecoveryEmail(toEmail, code) {
+  const subject = 'Código para recuperar tu cuenta en StudentHub'
+  const text = `Tu código de verificación de StudentHub es: ${code}\nCaduca en 15 minutos.`
+  const html = `<div style="font-family:sans-serif;max-width:440px;margin:0 auto;padding:20px"><h2>Recuperar cuenta en StudentHub</h2><p>Usa este código de 6 dígitos para cambiar tu contraseña (caduca en 15 minutos):</p><p style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;background:#f3f1ff;border-radius:12px;text-align:center">${code}</p><p style="color:#666;font-size:13px">Si no has pedido recuperar tu contraseña, ignora este mensaje.</p></div>`
+
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: process.env.EMAIL_FROM || 'StudentHub <onboarding@resend.dev>', to: [toEmail], subject, html, text }),
+      })
+      if (r.ok) return { sent: true, provider: 'resend' }
+    } catch (e) {}
+  }
+
+  if (process.env.BREVO_API_KEY) {
+    try {
+      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender: { name: 'StudentHub', email: process.env.EMAIL_FROM || 'noreply@studenthub.app' },
+          to: [{ email: toEmail }],
+          subject,
+          htmlContent: html,
+          textContent: text,
+        }),
+      })
+      if (r.ok) return { sent: true, provider: 'brevo' }
+    } catch (e) {}
+  }
+
+  return { sent: false }
+}
 
 function broadcastUserCloudUpdate(cleanEmail, user) {
   if (!cleanEmail) return
@@ -3356,6 +3394,166 @@ export function handleBaileysApiRoute(req, res) {
         res.statusCode = 404
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
+      } catch (e) {
+        res.statusCode = 500
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ error: e.message }))
+      }
+    })
+    return true
+  }
+
+  // Solicitar código de recuperación de contraseña (6 dígitos, 15 min de validez)
+  if (pathname === '/api/auth/request-reset' && req.method === 'POST') {
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', async () => {
+      try {
+        const { email } = JSON.parse(body || '{}')
+        const rawEmail = (email || '').trim().toLowerCase()
+        if (!rawEmail) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'Introduce un correo válido' }))
+          return
+        }
+        const cleanEmail = rawEmail.replace(/[^a-z0-9_-]/g, '_')
+        const docId = `account_${cleanEmail}`
+        let targetUser = cloudAccountsMap[cleanEmail]
+
+        if (!targetUser) {
+          try {
+            const db = await getBridgeFirestore()
+            if (db) {
+              const { doc, getDoc } = await import('firebase/firestore')
+              const snap = await getDoc(doc(db, 'shared_calendars', docId))
+              if (snap.exists()) {
+                targetUser = snap.data()
+                cloudAccountsMap[cleanEmail] = targetUser
+                saveCloudAccountsStore(cloudAccountsMap)
+              }
+            }
+          } catch (e) {}
+        }
+
+        if (!targetUser) {
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
+          return
+        }
+
+        const code = String(crypto.randomInt(100000, 1000000))
+        const pending = { code, expiresAt: Date.now() + 15 * 60 * 1000, attempts: 0 }
+        recoveryCodesMap.set(cleanEmail, pending)
+
+        try {
+          const db = await getBridgeFirestore()
+          if (db) {
+            const { doc, setDoc } = await import('firebase/firestore')
+            setDoc(doc(db, 'shared_calendars', docId), { recoveryPending: pending }, { merge: true }).catch(() => {})
+          }
+        } catch (e) {}
+
+        const delivery = await sendRecoveryEmail(rawEmail, code)
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(
+          delivery.sent
+            ? { success: true, delivery: 'email', provider: delivery.provider }
+            : { success: true, delivery: 'fallback', previewCode: code }
+        ))
+      } catch (e) {
+        res.statusCode = 500
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ error: e.message }))
+      }
+    })
+    return true
+  }
+
+  // Confirmar código de recuperación y actualizar contraseña
+  if (pathname === '/api/auth/confirm-reset' && req.method === 'POST') {
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', async () => {
+      try {
+        const { email, code, newPassword } = JSON.parse(body || '{}')
+        const rawEmail = (email || '').trim().toLowerCase()
+        const cleanCode = String(code || '').trim()
+        if (!rawEmail || cleanCode.length !== 6 || !newPassword || String(newPassword).length < 6) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'Revisa el correo, el código de 6 dígitos y la nueva contraseña (mín. 6 caracteres)' }))
+          return
+        }
+        const cleanEmail = rawEmail.replace(/[^a-z0-9_-]/g, '_')
+        const docId = `account_${cleanEmail}`
+
+        let targetUser = cloudAccountsMap[cleanEmail]
+        if (!targetUser) {
+          try {
+            const db = await getBridgeFirestore()
+            if (db) {
+              const { doc, getDoc } = await import('firebase/firestore')
+              const snap = await getDoc(doc(db, 'shared_calendars', docId))
+              if (snap.exists()) targetUser = snap.data()
+            }
+          } catch (e) {}
+        }
+        if (!targetUser) {
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
+          return
+        }
+
+        const entry = recoveryCodesMap.get(cleanEmail) || targetUser.recoveryPending
+        if (!entry || !entry.code || Date.now() > Number(entry.expiresAt || 0)) {
+          recoveryCodesMap.delete(cleanEmail)
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'El código ha caducado o no es válido. Pide uno nuevo.' }))
+          return
+        }
+        if ((entry.attempts || 0) >= 5) {
+          res.statusCode = 429
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'Demasiados intentos. Solicita un código nuevo.' }))
+          return
+        }
+        if (cleanCode !== String(entry.code)) {
+          entry.attempts = (entry.attempts || 0) + 1
+          recoveryCodesMap.set(cleanEmail, entry)
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'Código incorrecto. Compruébalo e inténtalo de nuevo.' }))
+          return
+        }
+
+        recoveryCodesMap.delete(cleanEmail)
+        const updatedUser = {
+          ...targetUser,
+          email: rawEmail,
+          password: String(newPassword),
+          recoveryPending: null,
+          updatedAt: new Date().toISOString(),
+        }
+        cloudAccountsMap[cleanEmail] = updatedUser
+        saveCloudAccountsStore(cloudAccountsMap)
+        broadcastUserCloudUpdate(cleanEmail, updatedUser)
+
+        try {
+          const db = await getBridgeFirestore()
+          if (db) {
+            const { doc, setDoc } = await import('firebase/firestore')
+            await setDoc(doc(db, 'shared_calendars', docId), updatedUser, { merge: true }).catch(() => {})
+          }
+        } catch (e) {}
+
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ success: true, user: updatedUser }))
       } catch (e) {
         res.statusCode = 500
         res.setHeader('Content-Type', 'application/json')

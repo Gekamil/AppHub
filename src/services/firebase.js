@@ -509,6 +509,148 @@ export const registerUser = async (email, password, displayName = '') => {
   return newUser
 }
 
+const randomSixDigitCode = () => {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const arr = new Uint32Array(1)
+    crypto.getRandomValues(arr)
+    return String(100000 + (arr[0] % 900000))
+  }
+  return String(Math.floor(100000 + Math.random() * 900000))
+}
+
+// Solicitar código de 6 dígitos para recuperar una cuenta por correo
+export const requestPasswordReset = async (email) => {
+  const trimmedEmail = (email || '').trim().toLowerCase()
+  if (!/^\S+@\S+\.\S+$/.test(trimmedEmail)) {
+    throw new Error('Escribe un correo válido')
+  }
+  const docId = getAccountDocId(trimmedEmail)
+
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}/api/auth/request-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: trimmedEmail }),
+    }, 6000)
+    const ct = res.headers.get('content-type') || ''
+    if (ct.includes('application/json')) {
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.success) {
+        return { delivery: data.delivery || 'fallback', previewCode: data.previewCode || null }
+      }
+      if (res.status === 400) {
+        throw new Error(data.error || 'No se pudo generar el código')
+      }
+    }
+  } catch (e) {
+    if (e.message && !/abort|network|fetch/i.test(e.message) && /No se pudo generar/.test(e.message)) throw e
+  }
+
+  // Respaldo vía Firestore + caché local
+  let target = null
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, 'shared_calendars', docId))
+      if (snap.exists()) target = snap.data()
+    } catch (e) {}
+  }
+  if (!target) {
+    const accounts = getAllAccounts()
+    target = accounts.find((a) => a.email && a.email.toLowerCase() === trimmedEmail) || null
+  }
+  if (!target) {
+    throw new Error('No existe ninguna cuenta registrada con ese correo electrónico.')
+  }
+
+  const code = randomSixDigitCode()
+  const pending = { code, expiresAt: Date.now() + 15 * 60 * 1000, attempts: 0 }
+  try { localStorage.setItem(`studenthub_reset_${docId}`, JSON.stringify(pending)) } catch (e) {}
+  if (db) {
+    await setDoc(doc(db, 'shared_calendars', docId), { recoveryPending: pending }, { merge: true }).catch(() => {})
+  }
+  return { delivery: 'fallback', previewCode: code }
+}
+
+// Verificar código de recuperación, cambiar la contraseña e iniciar sesión
+export const confirmPasswordReset = async (email, code, newPassword) => {
+  const trimmedEmail = (email || '').trim().toLowerCase()
+  const cleanCode = String(code || '').trim()
+  if (!/^\S+@\S+\.\S+$/.test(trimmedEmail)) throw new Error('Escribe un correo válido')
+  if (!/^\d{6}$/.test(cleanCode)) throw new Error('Introduce el código de 6 dígitos')
+  if (!newPassword || String(newPassword).length < 6) {
+    throw new Error('La nueva contraseña debe tener al menos 6 caracteres')
+  }
+
+  const docId = getAccountDocId(trimmedEmail)
+  let handledByServer = false
+
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}/api/auth/confirm-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: trimmedEmail, code: cleanCode, newPassword }),
+    }, 6000)
+    const ct = res.headers.get('content-type') || ''
+    if (ct.includes('application/json')) {
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data?.success) {
+        handledByServer = true
+      } else if (res.status === 400 || res.status === 429) {
+        throw new Error(data.error || 'No se pudo verificar el código')
+      }
+    }
+  } catch (e) {
+    if (e.message && /Código|caducado|Demasiados|Revisa/.test(e.message)) throw e
+  }
+
+  if (!handledByServer) {
+    let cloudData = null
+    if (db) {
+      try {
+        const snap = await getDoc(doc(db, 'shared_calendars', docId))
+        if (snap.exists()) cloudData = snap.data()
+      } catch (e) {}
+    }
+    let localPending = null
+    try { localPending = JSON.parse(localStorage.getItem(`studenthub_reset_${docId}`) || 'null') } catch (e) {}
+    const entry = cloudData?.recoveryPending || localPending
+    if (!entry || !entry.code || Date.now() > Number(entry.expiresAt || 0)) {
+      try { localStorage.removeItem(`studenthub_reset_${docId}`) } catch (e) {}
+      throw new Error('El código ha caducado o no es válido. Pide uno nuevo.')
+    }
+    if ((entry.attempts || 0) >= 5) {
+      throw new Error('Demasiados intentos. Solicita un código nuevo.')
+    }
+    if (cleanCode !== String(entry.code)) {
+      const nextEntry = { ...entry, attempts: (entry.attempts || 0) + 1 }
+      try { localStorage.setItem(`studenthub_reset_${docId}`, JSON.stringify(nextEntry)) } catch (e) {}
+      if (db) setDoc(doc(db, 'shared_calendars', docId), { recoveryPending: nextEntry }, { merge: true }).catch(() => {})
+      throw new Error('Código incorrecto. Compruébalo e inténtalo de nuevo.')
+    }
+
+    const updatedFields = { password: String(newPassword), recoveryPending: null, updatedAt: new Date().toISOString() }
+    await Promise.allSettled([
+      db ? setDoc(doc(db, 'shared_calendars', docId), updatedFields, { merge: true }) : Promise.resolve(),
+      fetchWithTimeout(`${API_BASE}/api/user/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, password: String(newPassword) }),
+      }, 6000),
+    ])
+  }
+
+  try { localStorage.removeItem(`studenthub_reset_${docId}`) } catch (e) {}
+  const accounts = getAllAccounts()
+  const idx = accounts.findIndex((a) => a.email && a.email.toLowerCase() === trimmedEmail)
+  if (idx >= 0) {
+    accounts[idx].password = String(newPassword)
+    accounts[idx].updatedAt = new Date().toISOString()
+    saveAllAccounts(accounts)
+  }
+
+  return loginUser(trimmedEmail, String(newPassword))
+}
+
 // Cambiar de cuenta activa con 1 click
 export const switchAccount = (uid) => {
   if (uid === 'guest') {

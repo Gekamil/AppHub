@@ -199,6 +199,31 @@ describe('StudentHub Redesign: Input Focus, Sync Reset & Calendario Upgrades', (
       const bridgeSrc = fs.readFileSync(path.join(root, 'server/whatsapp-bridge.js'), 'utf8')
       assert.match(bridgeSrc, /payload\.replaceTasks !== true/)
       assert.match(bridgeSrc, /pathname === '\/api\/auth\/delete'/)
+      assert.match(bridgeSrc, /pathname === '\/api\/auth\/request-reset'/)
+      assert.match(bridgeSrc, /pathname === '\/api\/auth\/confirm-reset'/)
+
+      // Password recovery flow: reject unknown email, generate 6-digit code, reject wrong code, reset & login with new password
+      await assert.rejects(
+        () => fb.requestPasswordReset('missing@example.com'),
+        /No existe ninguna cuenta registrada/
+      )
+      const reqReset = await fb.requestPasswordReset('b@example.com')
+      assert.ok(/^\d{6}$/.test(reqReset.previewCode || ''), 'Must generate a 6-digit recovery code')
+
+      await assert.rejects(
+        () => fb.confirmPasswordReset('b@example.com', '000000', 'newpassB1'),
+        /Código incorrecto/
+      )
+
+      const recovered = await fb.confirmPasswordReset('b@example.com', reqReset.previewCode, 'newpassB1')
+      assert.strictEqual(recovered.email, 'b@example.com')
+      assert.strictEqual(recovered.password, 'newpassB1')
+      assert.strictEqual(store.get('studenthub_is_authenticated'), 'true')
+
+      const hubAppSrc = fs.readFileSync(path.join(root, 'src/hub/HubApp.jsx'), 'utf8')
+      assert.match(hubAppSrc, /¿Has olvidado tu contraseña\?/)
+      assert.match(hubAppSrc, /Repetir nueva contraseña/)
+      assert.match(hubAppSrc, /Las contraseñas no coinciden/)
     } finally {
       global.fetch = origFetch
     }
