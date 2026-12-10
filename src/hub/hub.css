@@ -541,7 +541,7 @@ html.dark .hubpill{background:color-mix(in srgb,var(--p) 14%,var(--c1))}
  .hoy-grid{display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-areas:"rail rail" "next tasks" "up tasks";gap:4px 24px;align-items:start}
  .hoy-grid .railbox{grid-area:rail}.hoy-grid .next{grid-area:next}.hoy-grid .tasks{grid-area:tasks}.hoy-grid .up{grid-area:up}
  .board{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;overflow:visible}
- .calh{margin-bottom:18px;gap:8px}.calh h1{font-size:28px;flex:0 1 auto;min-width:0}.calh .sp{flex:1}
+ .calh{margin-bottom:18px;gap:8px;flex-wrap:wrap}.calh h1{font-size:26px;flex:0 0 244px;min-width:0}.calh .sp{flex:1;min-width:0}
  .cbg.d-only{width:240px;flex-shrink:0}
  .icb.d-only{display:grid!important;width:44px;height:44px}
  .hubbtn.d-only{display:block!important}
