@@ -216,7 +216,8 @@ html.dark .li-bg{color:#111}
 .dcol{position:relative;border-radius:12px;transition:background .2s;cursor:pointer}
 .dcol.td{background:color-mix(in srgb,var(--p) 6%,transparent)}
 .dcol .ln{position:absolute;left:0;right:0;border-top:1px solid var(--line);pointer-events:none}
-.tile{position:absolute;left:2px;right:2px;border-radius:10px;background:var(--b);color:var(--t);padding:5px 8px;overflow:hidden;touch-action:pan-y;user-select:none;animation:pop .5s var(--sp) both;display:flex;flex-direction:column;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--s) 70%,transparent)}
+.tile{position:absolute;left:2px;right:2px;border-radius:10px;background:var(--b);color:var(--t);padding:5px 8px;overflow:hidden;touch-action:pan-y;user-select:none;display:flex;flex-direction:column;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--s) 70%,transparent)}
+.tile.new{animation:pop .42s var(--sp) both}
 .tile b{font-size:13px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;word-break:normal;overflow-wrap:normal}
 .tile small{font-size:12px;opacity:.85;white-space:nowrap}
 .tile.short{flex-direction:row;align-items:center;gap:6px;padding:0 8px}
@@ -737,14 +738,27 @@ html.dark .bnav>.segi{background:var(--on)}
 .imp-p{margin:4px 2px 14px}
 .imp-go{width:100%}.imp-go:disabled{opacity:.5}
 .ov.imp .sr{min-height:56px}
-.delbox{margin-top:8px;padding:14px;border-radius:16px;background:var(--c1);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px;animation:pop .32s var(--sp) both}
-.delbox[hidden]{display:none}
-.delbox-t{font-size:14.5px;font-weight:500;line-height:1.4;color:var(--on)}
-.delbox-lbl{font-size:12.5px;color:var(--onv);margin-bottom:-4px}
-.delbox-targets button{background:var(--s);color:var(--onv);border-color:var(--c3)}
-html.dark .delbox-targets button{background:var(--c2)}
-.delbox-targets button.on{background:color-mix(in srgb,var(--c,var(--p)) 16%,var(--s));border-color:var(--c,var(--p));color:var(--on);font-weight:600}
-html.dark .delbox-targets button.on{background:color-mix(in srgb,var(--c,var(--p)) 22%,var(--c2))}
-.delbox-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.delbox-acts .tonal{height:40px;font-size:13.5px;padding:0 14px;flex:1;min-width:0;white-space:nowrap}
-.delbox-acts .txtb{height:36px;padding:0 10px;font-size:13px}
+/* confirmar borrado de calendario o rol */
+.cf-ic{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:color-mix(in srgb,var(--err) 12%,transparent);color:var(--err);margin:4px 0 14px}
+.cf-h{font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.3}
+.cf-p{font-size:14.5px;color:var(--onv);margin:6px 0 16px;line-height:1.45}
+.cf-opts{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.cf-o{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:16px;background:var(--c1);border:1.5px solid transparent;cursor:pointer;transition:border-color .25s,background .25s}
+.cf-o.on{border-color:var(--p);background:color-mix(in srgb,var(--p) 7%,var(--c1))}
+.cf-o[data-v=del].on{border-color:var(--err);background:color-mix(in srgb,var(--err) 7%,var(--c1))}
+.cf-r{width:20px;height:20px;border-radius:50%;border:2px solid var(--olv);flex-shrink:0;margin-top:1px;transition:border .25s var(--sp)}
+.cf-o.on .cf-r{border:6px solid var(--p)}.cf-o[data-v=del].on .cf-r{border-color:var(--err)}
+.cf-o b{display:block;font-size:15px;font-weight:500}
+.cf-o small{display:block;font-size:13px;color:var(--onv);margin-top:4px;line-height:1.7}
+.cf-o .qtok{font-size:13.5px;padding:2px 6px 2px 8px;gap:5px;vertical-align:middle}
+.cf-acts{display:flex;gap:10px}.cf-acts>*{flex:1}
+.cf-go{background:var(--err);color:#fff}
+html.dark .cf-go{color:var(--c0)}
+@container (min-width:900px){.ov.conf .panel{width:440px}.cf-acts .tonal,.cf-acts .filled{height:42px;font-size:14px}}
+/* hoy: carril vacío */
+.railbox{position:relative}
+.rail-empty{position:absolute;left:16px;right:16px;bottom:22px;text-align:center;font-size:13px;color:var(--onv);pointer-events:none}
+/* ajustes: atajos */
+kbd{display:inline-block;min-width:24px;padding:2px 7px;border-radius:7px;background:var(--s);border:1px solid var(--c3);border-bottom-width:2px;font:500 12.5px var(--hub-font,Lexend),system-ui,sans-serif;color:var(--on);text-align:center}
+html.dark kbd{background:var(--c2)}
+.keys .sr{min-height:46px}

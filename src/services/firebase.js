@@ -40,6 +40,8 @@ const parseIsoTs = (val) => {
   const t = Date.parse(val || '')
   return Number.isFinite(t) ? t : 0
 }
+let lastLocalSyncMs = 0
+export const markLocalSync = () => { lastLocalSyncMs = Date.now() }
 
 const pickFresherAccount = (renderAcc, firestoreAcc) => {
   if (!renderAcc && !firestoreAcc) return null
@@ -891,122 +893,69 @@ export const saveUserCalendars = (calendars, user = getCurrentUser()) => {
   }
 }
 
-// Sincronizar tareas del usuario activo con la nube (Server Cloud + Firestore)
-export const syncTasksToCloud = async (tasks) => {
+// Sincronizacion atomica unificada (Server Cloud + Firestore) en un solo envío para evitar bucles de eco
+export const syncStateToCloud = async (patch = {}) => {
   try {
     const current = getCurrentUser()
     if (!current || isGuestUser(current) || !current.email) return
 
-    // 1. Guardar en caché local
+    const nowIso = new Date().toISOString()
+    markLocalSync()
+
     const accounts = getAllAccounts()
     const idx = accounts.findIndex((a) => a.uid === current.uid)
     if (idx >= 0) {
-      accounts[idx].tasks = tasks
+      if (patch.tasks !== undefined) accounts[idx].tasks = patch.tasks
+      if (patch.calendars !== undefined) accounts[idx].calendars = patch.calendars
+      if (patch.roles !== undefined) {
+        accounts[idx].roles = patch.roles
+        accounts[idx].categories = patch.roles
+      }
+      if (patch.hubPrefs !== undefined) accounts[idx].hubPrefs = patch.hubPrefs
+      accounts[idx].updatedAt = nowIso
       saveAllAccounts(accounts)
     }
 
-    // 2. Sincronizar con el Server Cloud de AppHub (tiempo real multidispositivo inmune a cuotas)
+    const body = { email: current.email, uid: current.uid }
+    const fsPatch = { updatedAt: nowIso }
+    if (patch.tasks !== undefined) {
+      body.tasks = patch.tasks
+      body.replaceTasks = true
+      fsPatch.tasks = patch.tasks
+    }
+    if (patch.calendars !== undefined) {
+      body.calendars = patch.calendars
+      fsPatch.calendars = patch.calendars
+    }
+    if (patch.roles !== undefined) {
+      body.roles = patch.roles
+      body.categories = patch.roles
+      fsPatch.roles = patch.roles
+      fsPatch.categories = patch.roles
+    }
+    if (patch.hubPrefs !== undefined) {
+      body.hubPrefs = patch.hubPrefs
+      fsPatch.hubPrefs = patch.hubPrefs
+    }
+
     fetchWithTimeout(`${API_BASE}/api/user/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: current.email,
-        tasks,
-        replaceTasks: true,
-      }),
+      body: JSON.stringify(body),
     }, 6000).catch(() => {})
 
-    // 3. Respaldo secundario en Firestore en la nube
     if (db) {
       const docId = getAccountDocId(current.email)
-      setDoc(
-        doc(db, 'shared_calendars', docId),
-        { tasks, updatedAt: new Date().toISOString() },
-        { merge: true }
-      ).catch(() => {})
+      setDoc(doc(db, 'shared_calendars', docId), fsPatch, { merge: true }).catch(() => {})
     }
   } catch (e) {
-    console.warn('Error sincronizando tareas en la nube:', e)
+    console.warn('Error sincronizando estado en la nube:', e)
   }
 }
 
-// Sincronizar calendarios del usuario activo con la nube (Server Cloud + Firestore)
-export const syncCalendarsToCloud = async (calendars) => {
-  try {
-    const current = getCurrentUser()
-    if (!current || isGuestUser(current) || !current.email) return
-
-    // 1. Guardar en caché local
-    const accounts = getAllAccounts()
-    const idx = accounts.findIndex((a) => a.uid === current.uid)
-    if (idx >= 0) {
-      accounts[idx].calendars = calendars
-      saveAllAccounts(accounts)
-    }
-
-    // 2. Sincronizar con el Server Cloud de AppHub
-    fetch(`${API_BASE}/api/user/sync`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: current.email,
-        calendars,
-      }),
-    }).catch(() => {})
-
-    // 3. Respaldo secundario en Firestore
-    if (db) {
-      const docId = getAccountDocId(current.email)
-      setDoc(
-        doc(db, 'shared_calendars', docId),
-        { calendars, updatedAt: new Date().toISOString() },
-        { merge: true }
-      ).catch(() => {})
-    }
-  } catch (e) {
-    console.warn('Error sincronizando calendarios en la nube:', e)
-  }
-}
-
-// Sincronizar roles y clasificaciones personalizadas del usuario activo con la nube
-export const syncRolesToCloud = async (roles) => {
-  try {
-    const current = getCurrentUser()
-    if (!current || isGuestUser(current) || !current.email) return
-
-    // 1. Guardar en caché local
-    const accounts = getAllAccounts()
-    const idx = accounts.findIndex((a) => a.uid === current.uid)
-    if (idx >= 0) {
-      accounts[idx].roles = roles
-      accounts[idx].categories = roles
-      saveAllAccounts(accounts)
-    }
-
-    // 2. Sincronizar con el Server Cloud de AppHub
-    fetch(`${API_BASE}/api/user/sync`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: current.email,
-        roles,
-        categories: roles,
-      }),
-    }).catch(() => {})
-
-    // 3. Respaldo secundario en Firestore
-    if (db) {
-      const docId = getAccountDocId(current.email)
-      setDoc(
-        doc(db, 'shared_calendars', docId),
-        { roles, categories: roles, updatedAt: new Date().toISOString() },
-        { merge: true }
-      ).catch(() => {})
-    }
-  } catch (e) {
-    console.warn('Error sincronizando roles en la nube:', e)
-  }
-}
+export const syncTasksToCloud = (tasks) => syncStateToCloud({ tasks })
+export const syncCalendarsToCloud = (calendars) => syncStateToCloud({ calendars })
+export const syncRolesToCloud = (roles) => syncStateToCloud({ roles })
 
 // Cargar datos remotos del usuario activo desde la nube (Render + Firestore en paralelo)
 export const loadUserDataFromCloud = async () => {
@@ -1093,6 +1042,81 @@ export const subscribeToUserCloudData = (user, onUpdate) => {
   let unsubFirestore = () => {}
   let eventSource = null
   let isClosed = false
+  let lastRemoteTs = 0
+
+  const processIncoming = (source, cloudData) => {
+    if (isClosed || !cloudData) return
+    if (Date.now() - lastLocalSyncMs < 3500) return
+    const ts = parseIsoTs(cloudData.updatedAt)
+    if (ts && lastLocalSyncMs && ts + 1500 < lastLocalSyncMs) return
+    if (ts && lastRemoteTs && ts < lastRemoteTs) return
+    if (ts) lastRemoteTs = ts
+
+    let hasChanged = false
+    let nextTasks = null
+    if (cloudData.tasks && Array.isArray(cloudData.tasks)) {
+      const currentTasksJson = localStorage.getItem('app_global_tasks') || ''
+      const incomingTasksJson = JSON.stringify(cloudData.tasks)
+      const skipEmptySseWipe = source === 'sse' && cloudData.tasks.length === 0 && currentTasksJson.length > 2
+      if (!skipEmptySseWipe && currentTasksJson !== incomingTasksJson) {
+        hasChanged = true
+        nextTasks = cloudData.tasks
+        localStorage.setItem('app_global_tasks', incomingTasksJson)
+        localStorage.setItem(`studenthub_tasks_${user.uid}`, incomingTasksJson)
+      }
+    }
+
+    let nextCals = null
+    if (cloudData.calendars && Array.isArray(cloudData.calendars) && cloudData.calendars.length > 0) {
+      const currentCalJson = localStorage.getItem(`studenthub_calendars_${user.uid}`) || ''
+      const incomingCalJson = JSON.stringify(cloudData.calendars)
+      if (currentCalJson !== incomingCalJson) {
+        hasChanged = true
+        nextCals = cloudData.calendars
+        localStorage.setItem(`studenthub_calendars_${user.uid}`, incomingCalJson)
+        const accounts = getAllAccounts()
+        const idx = accounts.findIndex((a) => a.uid === user.uid)
+        if (idx >= 0) {
+          accounts[idx].calendars = cloudData.calendars
+          saveAllAccounts(accounts)
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('studenthub_calendars_updated', { detail: cloudData.calendars }))
+        }
+      }
+    }
+
+    const incomingRoles = cloudData.roles || cloudData.categories
+    let nextRoles = null
+    if (incomingRoles && Array.isArray(incomingRoles) && incomingRoles.length > 0) {
+      const currentRolesJson = localStorage.getItem('app_shared_roles') || ''
+      const incomingRolesJson = JSON.stringify(incomingRoles)
+      if (currentRolesJson !== incomingRolesJson) {
+        hasChanged = true
+        nextRoles = incomingRoles
+        localStorage.setItem('app_shared_roles', incomingRolesJson)
+        const accounts = getAllAccounts()
+        const idx = accounts.findIndex((a) => a.uid === user.uid)
+        if (idx >= 0) {
+          accounts[idx].roles = incomingRoles
+          accounts[idx].categories = incomingRoles
+          saveAllAccounts(accounts)
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: incomingRoles }))
+        }
+      }
+    }
+
+    if (hasChanged && typeof onUpdate === 'function') {
+      onUpdate({
+        tasks: nextTasks,
+        calendars: nextCals,
+        roles: nextRoles,
+        hubPrefs: cloudData.hubPrefs || null,
+      })
+    }
+  }
 
   // 1. Canal Server-Sent Events en tiempo real (<50ms multidispositivo)
   try {
@@ -1104,129 +1128,23 @@ export const subscribeToUserCloudData = (user, onUpdate) => {
         try {
           const data = JSON.parse(event.data)
           if (data?.type === 'user_cloud_sync' && data.user) {
-            const cloudUser = data.user
-            let hasChanged = false
-            if (cloudUser.tasks && Array.isArray(cloudUser.tasks)) {
-              const currentTasksJson = localStorage.getItem('app_global_tasks') || ''
-              const incomingTasksJson = JSON.stringify(cloudUser.tasks)
-              if (currentTasksJson !== incomingTasksJson) {
-                hasChanged = true
-                localStorage.setItem('app_global_tasks', incomingTasksJson)
-                localStorage.setItem(`studenthub_tasks_${user.uid}`, incomingTasksJson)
-              }
-            }
-            if (cloudUser.calendars && Array.isArray(cloudUser.calendars) && cloudUser.calendars.length > 0) {
-              const currentCalJson = localStorage.getItem(`studenthub_calendars_${user.uid}`) || ''
-              const incomingCalJson = JSON.stringify(cloudUser.calendars)
-              if (currentCalJson !== incomingCalJson) {
-                hasChanged = true
-                localStorage.setItem(`studenthub_calendars_${user.uid}`, incomingCalJson)
-                const accounts = getAllAccounts()
-                const idx = accounts.findIndex((a) => a.uid === user.uid)
-                if (idx >= 0) {
-                  accounts[idx].calendars = cloudUser.calendars
-                  saveAllAccounts(accounts)
-                }
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('studenthub_calendars_updated', { detail: cloudUser.calendars }))
-                }
-              }
-            }
-            const incomingRoles = cloudUser.roles || cloudUser.categories
-            if (incomingRoles && Array.isArray(incomingRoles) && incomingRoles.length > 0) {
-              const currentRolesJson = localStorage.getItem('app_shared_roles') || ''
-              const incomingRolesJson = JSON.stringify(incomingRoles)
-              if (currentRolesJson !== incomingRolesJson) {
-                hasChanged = true
-                localStorage.setItem('app_shared_roles', incomingRolesJson)
-                const accounts = getAllAccounts()
-                const idx = accounts.findIndex((a) => a.uid === user.uid)
-                if (idx >= 0) {
-                  accounts[idx].roles = incomingRoles
-                  accounts[idx].categories = incomingRoles
-                  saveAllAccounts(accounts)
-                }
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: incomingRoles }))
-                }
-              }
-            }
-            if (hasChanged && typeof onUpdate === 'function') {
-              onUpdate({
-                tasks: cloudUser.tasks || null,
-                calendars: cloudUser.calendars || null,
-                roles: incomingRoles || null,
-              })
-            }
+            processIncoming('sse', data.user)
           }
         } catch (e) {}
       }
     }
   } catch (e) {}
 
-  // 2. Respaldo secundario en Firestore onSnapshot
+  // 2. Respaldo secundario en Firestore onSnapshot (ignorando escrituras locales pendientes)
   try {
     if (db) {
       const docId = getAccountDocId(user.email)
       unsubFirestore = onSnapshot(
         doc(db, 'shared_calendars', docId),
         (snap) => {
-          if (isClosed) return
+          if (isClosed || snap.metadata?.hasPendingWrites) return
           if (snap.exists()) {
-            const cloudData = snap.data() || {}
-            let hasChanged = false
-            if (cloudData.tasks && Array.isArray(cloudData.tasks)) {
-              const currentTasksJson = localStorage.getItem('app_global_tasks') || ''
-              const incomingTasksJson = JSON.stringify(cloudData.tasks)
-              if (currentTasksJson !== incomingTasksJson) {
-                hasChanged = true
-                localStorage.setItem('app_global_tasks', incomingTasksJson)
-                localStorage.setItem(`studenthub_tasks_${user.uid}`, incomingTasksJson)
-              }
-            }
-            if (cloudData.calendars && Array.isArray(cloudData.calendars) && cloudData.calendars.length > 0) {
-              const currentCalJson = localStorage.getItem(`studenthub_calendars_${user.uid}`) || ''
-              const incomingCalJson = JSON.stringify(cloudData.calendars)
-              if (currentCalJson !== incomingCalJson) {
-                hasChanged = true
-                localStorage.setItem(`studenthub_calendars_${user.uid}`, incomingCalJson)
-                const accounts = getAllAccounts()
-                const idx = accounts.findIndex((a) => a.uid === user.uid)
-                if (idx >= 0) {
-                  accounts[idx].calendars = cloudData.calendars
-                  saveAllAccounts(accounts)
-                }
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('studenthub_calendars_updated', { detail: cloudData.calendars }))
-                }
-              }
-            }
-            const incomingRoles = cloudData.roles || cloudData.categories
-            if (incomingRoles && Array.isArray(incomingRoles) && incomingRoles.length > 0) {
-              const currentRolesJson = localStorage.getItem('app_shared_roles') || ''
-              const incomingRolesJson = JSON.stringify(incomingRoles)
-              if (currentRolesJson !== incomingRolesJson) {
-                hasChanged = true
-                localStorage.setItem('app_shared_roles', incomingRolesJson)
-                const accounts = getAllAccounts()
-                const idx = accounts.findIndex((a) => a.uid === user.uid)
-                if (idx >= 0) {
-                  accounts[idx].roles = incomingRoles
-                  accounts[idx].categories = incomingRoles
-                  saveAllAccounts(accounts)
-                }
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: incomingRoles }))
-                }
-              }
-            }
-            if (hasChanged && typeof onUpdate === 'function') {
-              onUpdate({
-                tasks: cloudData.tasks || null,
-                calendars: cloudData.calendars || null,
-                roles: incomingRoles || null,
-              })
-            }
+            processIncoming('firestore', snap.data() || {})
           }
         },
         (err) => {}

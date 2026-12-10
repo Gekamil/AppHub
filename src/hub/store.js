@@ -2,14 +2,11 @@
 // Guarda en el mismo formato que la app anterior (tareas, calendarios y roles de la cuenta),
 // así siguen funcionando la sincronización con Render/Firestore, el bot de WhatsApp y la IA.
 import {
-  getUserTasks, saveUserTasks, syncTasksToCloud, getUserCalendars, saveUserCalendars,
-  syncCalendarsToCloud, syncRolesToCloud, loadUserDataFromCloud, subscribeToUserCloudData,
-  isGuestUser, getAccountDocId,
+  getUserTasks, saveUserTasks, getUserCalendars, saveUserCalendars,
+  syncStateToCloud, loadUserDataFromCloud, subscribeToUserCloudData,
+  isGuestUser,
 } from '../services/firebase'
-import { db } from '../services/firebaseConfig'
-import { doc, setDoc, getDoc } from 'firebase/firestore'
 import { publishSharedCalendarUpdate } from '../services/sharedCalendarService'
-import { API_BASE } from '../services/baileysBridge'
 
 /* ---------- fechas ---------- */
 export const pad = (n) => String(n).padStart(2, '0')
@@ -146,15 +143,24 @@ export function loadState(user) {
   }
   const calIds = new Set(cals.map((c) => String(c.id)))
   base.hidden = Array.isArray(base.hidden) ? [...new Set(base.hidden.map(String))].filter((id) => calIds.has(id)) : []
+  lastSent = {
+    tasks: canonTasks(base.items.map(toOld)),
+    cals: JSON.stringify(base.cals.map(calToOld)),
+    roles: JSON.stringify(base.roles.map(roleToOld)),
+    prefs: JSON.stringify(Object.fromEntries(PREF_KEYS.map((k) => [k, base[k]]))),
+  }
   return base
 }
+const canonTasks = (list) => JSON.stringify((list || []).filter((t) => t && t.id != null).map((t) => toOld(fromOld(t))))
 
 /* ---------- guardar y sincronizar ---------- */
-let lastSent = { tasks: '', cals: '', roles: '', prefs: '' }, timer = null, localDirty = false
+let lastSent = { tasks: '', cals: '', roles: '', prefs: '' }, timer = null, pending = null, localDirty = false, suppressUntil = 0
 export function resetSync() {
   clearTimeout(timer)
   timer = null
+  pending = null
   localDirty = false
+  suppressUntil = 0
   lastSent = { tasks: '', cals: '', roles: '', prefs: '' }
 }
 export function persist(S, user) {
@@ -169,22 +175,43 @@ export function persist(S, user) {
   } catch (e) {}
   if (isGuestUser(user)) return
   localDirty = true
+  suppressUntil = Date.now() + 3500
   clearTimeout(timer)
-  timer = setTimeout(() => {
-    const j = { tasks: JSON.stringify(tasks), cals: JSON.stringify(cals), roles: JSON.stringify(roles), prefs: JSON.stringify(prefs) }
-    if (j.tasks !== lastSent.tasks) syncTasksToCloud(tasks)
-    if (j.cals !== lastSent.cals) syncCalendarsToCloud(cals)
-    if (j.roles !== lastSent.roles) syncRolesToCloud(roles)
-    if (j.prefs !== lastSent.prefs) {
-      if (db && user.email) setDoc(doc(db, 'shared_calendars', getAccountDocId(user.email)), { hubPrefs: prefs, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {})
-      if (user.email) fetch(`${API_BASE}/api/user/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: user.email, hubPrefs: prefs }) }).catch(() => {})
-    }
+  pending = () => {
+    suppressUntil = Date.now() + 3500
+    const j = { tasks: canonTasks(tasks), cals: JSON.stringify(cals), roles: JSON.stringify(roles), prefs: JSON.stringify(prefs) }
+    const patch = {}
+    if (j.tasks !== lastSent.tasks) patch.tasks = tasks
+    if (j.cals !== lastSent.cals) patch.calendars = cals
+    if (j.roles !== lastSent.roles) patch.roles = roles
+    if (j.prefs !== lastSent.prefs) patch.hubPrefs = prefs
+    if (Object.keys(patch).length) syncStateToCloud(patch)
     // calendarios propios compartidos: publicar sus eventos para quien tenga el código
     S.cals.filter((c) => c.ty === 'own' && c.code).forEach((c) => {
       publishSharedCalendarUpdate(c.code, calToOld(c), tasks.filter((t) => String(t.calendarId) === c.id)).catch(() => {})
     })
     lastSent = j
-  }, 700)
+  }
+  timer = setTimeout(flushSync, 700)
+}
+// envía ya lo pendiente (al cerrar la pestaña o pasar la app a segundo plano no se pierde nada)
+// tras estar sin conexión: olvida lo ya enviado y vuelve a subirlo todo
+export function resync(S, user) {
+  lastSent = { tasks: '', cals: '', roles: '', prefs: '' }
+  persist(S, user)
+}
+export function flushSync() {
+  clearTimeout(timer)
+  const f = pending
+  pending = null
+  if (f) f()
+}
+
+/* ---------- copia de seguridad (formato antiguo, legible por cualquier versión) ---------- */
+export const exportData = (S) => ({ app: 'StudentHub', version: 1, exportedAt: new Date().toISOString(), tasks: S.items.map(toOld), calendars: S.cals.map(calToOld), roles: S.roles.map(roleToOld), prefs: Object.fromEntries(PREF_KEYS.map((k) => [k, S[k]])) })
+export function importData(S, d) {
+  if (!d || d.app !== 'StudentHub' || !Array.isArray(d.tasks) || !Array.isArray(d.calendars) || !d.calendars.length || !Array.isArray(d.roles) || !d.roles.length) throw new Error('not-a-backup')
+  applyRemote(S, { tasks: d.tasks, calendars: d.calendars, roles: d.roles, prefs: d.prefs && typeof d.prefs === 'object' ? d.prefs : undefined })
 }
 
 // Cambios que llegan de otro dispositivo (o del bot de WhatsApp)
@@ -193,12 +220,12 @@ export function watchCloud(user, onRemote) {
   let alive = true, initialDone = false
   const apply = (data, isInitial = false) => {
     if (!alive || !data) return
-    if (isInitial && localDirty) return
+    if ((isInitial && localDirty) || pending !== null || Date.now() < suppressUntil) return
     const patch = {}
-    if (Array.isArray(data.tasks)) { const j = JSON.stringify(data.tasks); if (j !== lastSent.tasks) { lastSent.tasks = j; patch.tasks = data.tasks } }
-    if (Array.isArray(data.calendars) && data.calendars.length) { const j = JSON.stringify(data.calendars); if (j !== lastSent.cals) { lastSent.cals = j; patch.calendars = data.calendars } }
+    if (Array.isArray(data.tasks)) { const j = canonTasks(data.tasks); if (j !== lastSent.tasks) { lastSent.tasks = j; patch.tasks = data.tasks } }
+    if (Array.isArray(data.calendars) && data.calendars.length) { const j = JSON.stringify(data.calendars.map(calFromOld).map(calToOld)); if (j !== lastSent.cals) { lastSent.cals = j; patch.calendars = data.calendars } }
     const roles = data.roles || data.categories
-    if (Array.isArray(roles) && roles.length) { const j = JSON.stringify(roles); if (j !== lastSent.roles) { lastSent.roles = j; patch.roles = roles } }
+    if (Array.isArray(roles) && roles.length) { const j = JSON.stringify(roles.map(roleFromOld).map(roleToOld)); if (j !== lastSent.roles) { lastSent.roles = j; patch.roles = roles } }
     if (data.hubPrefs && typeof data.hubPrefs === 'object') {
       const j = JSON.stringify(data.hubPrefs)
       if (j !== lastSent.prefs) {
@@ -210,7 +237,6 @@ export function watchCloud(user, onRemote) {
     if (Object.keys(patch).length) onRemote(patch)
   }
   loadUserDataFromCloud().then((d) => { apply(d, !initialDone); initialDone = true }).catch(() => { initialDone = true })
-  if (db) getDoc(doc(db, 'shared_calendars', getAccountDocId(user.email))).then((s) => { const p = s.exists() && s.data().hubPrefs; if (alive && p && !localDirty) { const j = JSON.stringify(p); if (j !== lastSent.prefs) { lastSent.prefs = j; try { localStorage.setItem(prefsKey(user), j) } catch (e) {} onRemote({ prefs: p }) } } }).catch(() => {})
   const unsub = subscribeToUserCloudData(user, (d) => apply(d, false))
   return () => { alive = false; try { typeof unsub === 'function' && unsub() } catch (e) {} }
 }
