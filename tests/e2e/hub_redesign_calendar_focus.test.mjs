@@ -263,7 +263,11 @@ describe('StudentHub Redesign: Input Focus, Sync Reset & Calendario Upgrades', (
       cals: [{ id: 'cal-default', n: 'Personal' }, { id: 'cal-university', n: 'Universidad' }],
       hidden: [],
     }
-    applyRemote(mockS, { prefs: { hidden: ['cal-university', 'stale-deleted-cal', 'cal-university'] } })
+    applyRemote(mockS, {
+      tasks: [{ id: 't1', title: 'Lab', date: '2026-12-10', hubIcon: 'flask' }],
+      prefs: { hidden: ['cal-university', 'stale-deleted-cal', 'cal-university'] },
+    })
+    assert.strictEqual(mockS.items[0].ico, 'flask')
     assert.deepStrictEqual(mockS.hidden, ['cal-university'])
 
     const css = fs.readFileSync(path.join(root, 'src/hub/hub.css'), 'utf8')
@@ -295,5 +299,14 @@ describe('StudentHub Redesign: Input Focus, Sync Reset & Calendario Upgrades', (
     assert.match(eng, /class="txtb cal-today \$\{d\}"/)
     assert.match(css, /\.calh h1\{font-size:28px;flex:0 1 auto;min-width:0\}/)
     assert.match(css, /\.cal-today:disabled/)
+
+    // Custom icon picker, ICS email cleanup & sidebar fold stagger polish
+    assert.match(eng, /PICK_ICONS=\[/)
+    assert.match(eng, /x\.ico&&P\[x\.ico\]/)
+    assert.match(eng, /href="mailto:/)
+    assert.match(css, /\.pop \.ic-auto\.sel svg\{margin:0\}/)
+    assert.match(css, /\.qa-del\{/)
+    assert.match(css, /\.tico\{/)
+    assert.match(css, /\.rfold\.fold>div>\*/)
   })
 })
