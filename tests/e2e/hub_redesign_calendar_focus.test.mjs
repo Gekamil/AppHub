@@ -289,5 +289,11 @@ describe('StudentHub Redesign: Input Focus, Sync Reset & Calendario Upgrades', (
     assert.match(storeSrc, /syncStateToCloud/)
     assert.match(fbSrc, /hasPendingWrites/)
     assert.match(fbSrc, /lastLocalSyncMs/)
+
+    // Static calendar header controls regardless of date heading length
+    assert.match(eng, /<header class="calh"><h1>\$\{title\}<\/h1><span class="sp"><\/span>\$\{seg\('d-only'\)\}\$\{nav\('d-only'\)\}/)
+    assert.match(eng, /class="txtb cal-today \$\{d\}"/)
+    assert.match(css, /\.calh h1\{font-size:28px;flex:0 1 auto;min-width:0\}/)
+    assert.match(css, /\.cal-today:disabled/)
   })
 })
