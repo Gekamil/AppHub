@@ -76,9 +76,9 @@ const roleToOld = (r) => ({ ...(r._src || {}), id: r.id, name: r._src?.name || r
 const calFromOld = (c) => ({
   id: String(c.id), n: c.name || 'Calendario', h: HUES[c.hue] ? c.hue : hexToHue(c.color),
   ty: c.hubType || (c.syncUrl ? 'sub' : c.joinedCode ? 'shared' : 'own'), url: c.syncUrl || '', code: c.shareCode || c.joinedCode || '',
-  edit: !!c.canEdit, _src: c,
+  edit: !!c.canEdit, skip: Array.isArray(c.skipCats) ? c.skipCats : [], synced: c.hubSynced || 0, _src: c,
 })
-const calToOld = (c) => ({ ...(c._src || {}), id: c.id, name: c.n, color: HUES[c.h]?.[6] || '#3b82f6', hue: c.h, hubType: c.ty, syncUrl: c.ty === 'sub' ? c.url : '', shareCode: c.ty === 'own' ? c.code : c._src?.shareCode || '', joinedCode: c.ty === 'shared' ? c.code : '', canEdit: !!c.edit })
+const calToOld = (c) => ({ ...(c._src || {}), id: c.id, name: c.n, color: HUES[c.h]?.[6] || '#3b82f6', hue: c.h, hubType: c.ty, syncUrl: c.ty === 'sub' ? c.url : '', shareCode: c.ty === 'own' ? c.code : c._src?.shareCode || '', joinedCode: c.ty === 'shared' ? c.code : '', canEdit: !!c.edit, skipCats: c.skip || [], hubSynced: c.synced || 0 })
 
 /* ---------- tareas y eventos ---------- */
 const parseDur = (t) => {
