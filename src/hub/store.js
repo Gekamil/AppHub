@@ -256,3 +256,20 @@ export function applyRemote(S, patch) {
 }
 
 export { calToOld, calFromOld }
+
+/* ---------- copias automáticas en este dispositivo ---------- */
+// Se guardan antes de cualquier cosa que sustituya tus datos (abrir la app, cambios de otro dispositivo, restaurar).
+// Sin los eventos de calendarios suscritos: se vuelven a descargar solos y ocupan mucho.
+const bkKey = (user) => `hub_autobackups_${isGuestUser(user) ? 'guest' : user.uid}`
+export const listBackups = (user) => { try { const l = JSON.parse(localStorage.getItem(bkKey(user)) || '[]'); return Array.isArray(l) ? l : [] } catch (e) { return [] } }
+export function autoBackup(S, user, why) {
+  const subs = new Set(S.cals.filter((c) => c.ty === 'sub').map((c) => c.id))
+  const own = S.items.filter((x) => !subs.has(String(x.cal)))
+  if (!own.length) return
+  const data = { ...exportData(S), tasks: own.map(toOld) }, sig = rk(canonTasks(data.tasks))
+  let l = listBackups(user)
+  if (l[0]?.sig === sig) return
+  l = [{ at: Date.now(), why, n: own.length, sig, data }, ...l].slice(0, 8)
+  // si no cabe, se van quitando las más antiguas (la nueva siempre se queda)
+  while (l.length) { try { localStorage.setItem(bkKey(user), JSON.stringify(l)); return } catch (e) { if (l.length === 1) return; l.pop() } }
+}

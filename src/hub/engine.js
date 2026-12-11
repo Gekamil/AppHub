@@ -1,6 +1,6 @@
 // Motor de la interfaz de StudentHub (portado de design/remix.html).
 // La vista se dibuja con plantillas y delegación de eventos; los datos viven en ./store.js.
-import { pad, K, FK, fmt, uid, norm, HUES, HUE_KEYS, rk, loadState, persist, resetSync, flushSync, resync, exportData, importData, watchCloud, applyRemote, toOld, fromOld, calToOld } from './store'
+import { pad, K, FK, fmt, uid, norm, HUES, HUE_KEYS, rk, loadState, persist, resetSync, flushSync, resync, exportData, importData, watchCloud, autoBackup, listBackups, applyRemote, toOld, fromOld, calToOld } from './store'
 import { logoutUser, deleteAccount, updateUserProfileData } from '../services/firebase'
 import { chatWithAICopilot, applyAIActions } from '../services/aiOrganizer'
 import { getDailyNews, recordSwipe } from '../services/newsService'
@@ -861,7 +861,7 @@ function createApp(host,opts={}){
    <div class="pacts"><button class="filled" data-act="wa-code">Obtener código</button></div>`}`);
   if(id==='data')return back('Copia de seguridad')+`<p class="note">${isGuest()?'Sin cuenta, tus datos viven solo en este dispositivo. Descarga una copia de vez en cuando.':'Tus datos ya se guardan en la nube. La copia sirve para guardarlos tú o pasarlos a otra cuenta.'}</p>
    <div class="sl"><button class="sr" data-act="backup"><span class="si">${ic('dl',20)}</span><div class="tx"><div class="tt">Descargar copia</div><div class="ts">${S.items.length===1?'1 elemento':S.items.length+' elementos'}, ${S.cals.length} calendarios y ${S.roles.length} roles</div></div></button>
-   <button class="sr" data-act="restore"><span class="si">${ic('ul',20)}</span><div class="tx"><div class="tt">Restaurar una copia</div><div class="ts">Sustituye lo que tienes ahora. Se puede deshacer</div></div></button></div>`;
+   <button class="sr" data-act="restore"><span class="si">${ic('ul',20)}</span><div class="tx"><div class="tt">Restaurar una copia</div><div class="ts">Sustituye lo que tienes ahora. Se puede deshacer</div></div></button></div>${(l=>l.length?`<div class="sec-h"><h2>Copias automáticas</h2></div><p class="note">Se guardan solas en este dispositivo antes de cualquier cambio grande. Toca una para volver a ella.</p><div class="sl">${l.map((b,i)=>{const d=new Date(b.at);return `<button class="sr" data-act="restore-auto" data-i="${i}"><span class="si">${ic('ul',20)}</span><div class="tx"><div class="tt">${d.getDate()} de ${MONTHS[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}</div><div class="ts">${esc(b.why||'')}, ${b.n===1?'1 elemento':b.n+' elementos'}</div></div></button>`}).join('')}</div>`:'')(listBackups(USER))}`;
   if(id==='keys')return back('Atajos de teclado')+`<div class="sl keys">${[['N','Nueva tarea'],['Ctrl K','Preguntar a Hub o buscar'],['Ctrl Z','Deshacer'],['1, 2, 3','Hoy, Calendario, Noticias'],['T','Ir a hoy'],['← →','Anterior y siguiente en el calendario'],['D, S, M','Día, Semana, Mes'],['Esc','Cerrar']].map(([k,l])=>`<div class="sr"><div class="tx"><div class="tt">${l}</div></div><span class="sv">${k.split(', ').map(z=>`<kbd>${z}</kbd>`).join(' ')}</span></div>`).join('')}</div>`;
   if(id==='look')return back('Apariencia')+`<div class="sec-h"><h2>Tema</h2></div><div class="cbg">${[['system','Sistema'],['light','Claro'],['dark','Oscuro']].map(([k,l])=>`<button class="${S.theme===k?'on':''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div>
    <div class="sec-h"><h2>Color principal</h2></div><div class="swatches">${[['tinta','#18181b'],['violeta','#5b45d6'],['azul','#2f5bd3'],['verde','#1f7a55'],['rosa','#b0306a']].map(([k,c])=>`<button class="swatch ${S.accent===k?'on':''}" style="--c:${c}" data-act="accent" data-v="${k}" aria-label="${k}">${TICK}</button>`).join('')}</div>
@@ -977,6 +977,7 @@ function createApp(host,opts={}){
  const fromICS=(it,cal)=>{const{cat,...x}=it,m=String(x.t||'').match(/\s*[(\[]\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\s*[)\]]\s*$/);if(m&&m.index>0){x.t=x.t.slice(0,m.index).trim();if(!String(x.notes||'').includes(m[1]))x.notes=[m[1],x.notes].filter(Boolean).join('\n')}return{id:uid(),r:icsRole(cat,x.t),cal,...x}};
  // borrar un calendario o un rol: una sola pregunta, conservar sus elementos (y dónde) o borrarlos también
  let CF=null,RESTORE=null;
+ const askRestore=d=>{const when=d.exportedAt?new Date(d.exportedAt):null;open('sheet conf',`<div class="grabz"><i></i></div><div class="pbody"><span class="cf-ic" style="background:var(--pc);color:var(--opc)">${ic('ul',24)}</span><h2 class="cf-h">¿Restaurar esta copia?</h2><p class="cf-p">Copia${when&&!isNaN(when)?` del ${when.getDate()} de ${MONTHS[when.getMonth()]}`:''} con ${d.tasks.length===1?'1 elemento':d.tasks.length+' elementos'}. Sustituye ${S.items.length===1?'el que tienes':'los '+S.items.length+' que tienes'} ahora; podrás deshacerlo justo después.</p><div class="cf-acts"><button class="tonal" data-act="close">Cancelar</button><button class="filled" data-act="restore-go">Restaurar</button></div></div>`);RESTORE=d};
  const cfTargets=()=>CF.kind==='cal'?S.cals.filter(c=>!sameId(c.id,CF.id)):S.roles.filter(r=>r.id!==CF.id);
  function askDelete(kind,id){const o=kind==='cal'?S.cals.find(c=>sameId(c.id,id)):S.roles.find(r=>r.id===id);if(!o)return;
   const n=S.items.filter(x=>kind==='cal'?sameId(x.cal,id):x.r===id).length;CF={kind,id,n};const tg=cfTargets();if(!tg.length){CF=null;return}
@@ -1135,8 +1136,9 @@ function createApp(host,opts={}){
    case 'backup':{const blob=new Blob([JSON.stringify(exportData(S),null,1)],{type:'application/json'}),u=URL.createObjectURL(blob),aEl=document.createElement('a');aEl.href=u;aEl.download=`StudentHub ${TK}.json`;document.body.appendChild(aEl);aEl.click();aEl.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);snack('Copia descargada');break}
    case 'restore':{const fi=document.createElement('input');fi.type='file';fi.accept='.json,application/json';fi.onchange=async()=>{const f=fi.files[0];if(!f)return;let d;try{d=JSON.parse(await f.text())}catch(e){snack('Ese archivo no es una copia de StudentHub');return}
      if(!d||d.app!=='StudentHub'||!Array.isArray(d.tasks)){snack('Ese archivo no es una copia de StudentHub');return}
-     const when=d.exportedAt?new Date(d.exportedAt):null;open('sheet conf',`<div class="grabz"><i></i></div><div class="pbody"><span class="cf-ic" style="background:var(--pc);color:var(--opc)">${ic('ul',24)}</span><h2 class="cf-h">¿Restaurar esta copia?</h2><p class="cf-p">Copia${when&&!isNaN(when)?` del ${when.getDate()} de ${MONTHS[when.getMonth()]}`:''} con ${d.tasks.length===1?'1 elemento':d.tasks.length+' elementos'}. Sustituye ${S.items.length===1?'el que tienes':'los '+S.items.length+' que tienes'} ahora; podrás deshacerlo justo después.</p><div class="cf-acts"><button class="tonal" data-act="close">Cancelar</button><button class="filled" data-act="restore-go">Restaurar</button></div></div>`);RESTORE=d};fi.click();break}
-   case 'restore-go':{if(!RESTORE)break;const d=RESTORE;RESTORE=null;snap();try{importData(S,d)}catch(e){UNDO=null;close();snack('La copia está incompleta y no se ha restaurado');break}close();paintVars();applyTheme();commit();snack(`Copia restaurada: ${S.items.length===1?'1 elemento':S.items.length+' elementos'}`,true);break}
+     askRestore(d)};fi.click();break}
+   case 'restore-auto':{const b=listBackups(USER)[+el.dataset.i];if(!b)break;const subs=new Set(S.cals.filter(c=>c.ty==='sub').map(c=>c.id));askRestore({...b.data,tasks:b.data.tasks.concat(S.items.filter(x=>subs.has(String(x.cal))).map(toOld))});break}
+   case 'restore-go':{if(!RESTORE)break;const d=RESTORE;RESTORE=null;autoBackup(S,USER,'Antes de restaurar');snap();try{importData(S,d)}catch(e){UNDO=null;close();snack('La copia está incompleta y no se ha restaurado');break}close();paintVars();applyTheme();commit();snack(`Copia restaurada: ${S.items.length===1?'1 elemento':S.items.length+' elementos'}`,true);break}
    case 'delcal':askDelete('cal',el.dataset.c);break;
    case 'delrole':askDelete('role',el.dataset.r);break;
    case 'area':ui.area=el.dataset.v||null;ui.arDone=false;ui.arTab='tareas';render({switch:true});break;
@@ -1231,7 +1233,8 @@ function createApp(host,opts={}){
 export function mountHub(host,{user,onLogout}={}){
  resetSync();USER=user;S=loadState(user);UNDO=null;paintVars();applyTheme();
  const api=createApp(host,{onLogout});
- const stopCloud=watchCloud(user,patch=>{applyRemote(S,patch);if(patch.roles||patch.calendars)paintVars();if(patch.prefs)applyTheme();APPS.forEach(a=>a.refresh())});
+ autoBackup(S,user,'Al abrir la app');
+ const stopCloud=watchCloud(user,patch=>{if(patch.tasks){const mine=S.items.filter(x=>calOf(x.cal)?.ty!=='sub').length;if(!patch.tasks.length&&mine){delete patch.tasks;setTimeout(()=>resync(S,USER),0)}else if(patch.tasks.length<S.items.length)autoBackup(S,user,'Antes de recibir cambios de otro dispositivo')}if(!Object.keys(patch).length)return;applyRemote(S,patch);if(patch.roles||patch.calendars)paintVars();if(patch.prefs)applyTheme();APPS.forEach(a=>a.refresh())});
  const onKey=e=>{if(!ACTIVE)return;const typing=e.target.matches('input,textarea,select');
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();ACTIVE.hub()}
   else if(e.key==='Escape')ACTIVE.escape();
