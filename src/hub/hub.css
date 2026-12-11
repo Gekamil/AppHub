@@ -1344,7 +1344,6 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 /* ---------- mapa ---------- */
 @container (max-width:899px){.mp-hint{margin-left:0;flex-basis:100%}.nt-grid{grid-template-columns:1fr}}
 .host .tl-add input:focus-visible{outline:none}
-.tl-add:focus-within{box-shadow:inset 0 -1.5px 0 var(--olv)}
 .gr-tk{justify-self:start;font-size:13px;gap:4px}.gr-tk span{color:var(--onv)}
 
 /* mapa como el grafo de Obsidian: puntos pequeños, líneas finas, nombres discretos que se aclaran al acercar */
@@ -1375,10 +1374,10 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .gmap:not(.zin) .gn.sm text{opacity:0}
 .gmap:not(.zin) .gn.sm:hover text,.gmap:not(.zin) .gn.sm:focus-visible text{opacity:.9}
 /* al pasar por un punto se ve con qué se conecta y lo demás se apaga */
-.gmap.hl .gn{opacity:.18}
+.gmap.hl .gn{opacity:.4}
 .gmap.hl .gn.on,.gmap.hl .gn.nb{opacity:1}
 .gmap.hl .gn.on text,.gmap.hl .gn.nb text{opacity:1}
-.gmap.hl .gm-e line{opacity:.08}
+.gmap.hl .gm-e line{opacity:.14}
 .gmap.hl .gm-e line.on{opacity:.9;stroke:var(--p)}
 .gn.on .dot{fill:var(--p)}
 .gn-grade.on .dot,.gn-task.on .dot,.gn-link.on .dot{stroke:var(--p)}
@@ -1394,9 +1393,6 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .mp-hint{flex-basis:100%;color:var(--ol)}
 @media (prefers-reduced-motion:reduce){.gn,.gn text,.gm-e line{transition:none}}
 /* añadir dentro de cada pestaña */
-.ar-addrow{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 16px;margin:0 0 14px;border-radius:16px;border:1.5px dashed var(--olv);background:none;color:var(--onv);font:inherit;font-size:14.5px;cursor:pointer;text-align:left}
-.ar-addrow:hover{background:var(--c1);color:var(--on);border-color:var(--ol)}
-.gr-list+.ar-addrow{margin-top:14px}
 @container (max-width:899px){.host .ar-bar2{flex-direction:row;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.host .ar-bar2 .ar-tabs{flex:1;min-width:0}.host .ar-bar2 .ar-acts{padding-bottom:4px}.ar-acts .icb{width:38px;height:38px}}
 .pop-note{margin:6px 14px 2px;font-size:12.5px;line-height:1.4;color:var(--onv);max-width:240px}
 
@@ -1404,7 +1400,7 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .at{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,330px);gap:20px 44px;align-items:start}
 @container (max-width:899px){.at{grid-template-columns:minmax(0,1fr)}}
 .at-add{display:flex;align-items:center;gap:10px;height:50px;padding:0 16px;border-radius:16px;border:1px solid var(--line);color:var(--ol);transition:border-color .2s,box-shadow .2s;cursor:text}
-.at-add:focus-within{border-color:var(--on);box-shadow:0 0 0 3px color-mix(in srgb,var(--on) 8%,transparent);color:var(--on)}
+.at-add:focus-within{border-color:transparent;background:var(--c1);color:var(--on)}
 .at-add input{flex:1;min-width:0;height:100%;border:0;background:none;font:inherit;font-size:15px;color:var(--on);outline:none}
 .at-add input::placeholder{color:var(--ol)}
 .at-h{display:flex;align-items:baseline;gap:8px;margin:24px 4px 4px;font-size:13.5px;font-weight:600;color:var(--onv)}
@@ -1429,7 +1425,7 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .at-prog{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:16px;background:var(--c1);font-size:13.5px;color:var(--onv);margin-bottom:12px}
 .at-prog b{color:var(--on);font-weight:600}
 .ac-list{display:flex;flex-direction:column;gap:6px}
-.ac{border-radius:14px;background:var(--c1);box-shadow:inset 3px 0 0 var(--rc);overflow:hidden}
+.ac{border-radius:16px;background:var(--c1);overflow:hidden}
 .ac-h{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px 11px 16px;border:0;background:none;font:inherit;color:var(--on);text-align:left;cursor:pointer}
 .ac-h:hover{background:color-mix(in srgb,var(--on) 4%,transparent)}
 .ac-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -1459,3 +1455,22 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .host .at-add input:focus-visible{outline:none}
 .gm-tip{text-align:left}
 .at-r+.at-r{box-shadow:none}.at-r{position:relative}.at-r+.at-r:before{content:"";position:absolute;left:46px;right:8px;top:0;border-top:1px solid var(--line)}.at-r:hover:before,.at-r:hover+.at-r:before{display:none}
+
+/* clases: un bloque con el día, como una hoja de calendario pequeña */
+.ac-h{gap:14px;padding:10px 12px 10px 10px}
+.ac-d{flex:none;width:46px;height:50px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:color-mix(in srgb,var(--rc) 13%,var(--s));line-height:1}
+.ac-d small{font-size:11px;color:var(--onv)}
+.ac-d b{font-size:19px;font-weight:600;color:var(--on)}
+.ac.on{background:var(--c1)}
+/* foco: el campo se aclara un poco, sin líneas negras */
+.tl-add{border-radius:10px;padding:0 8px 0 4px;transition:background .15s}
+.tl-add:focus-within{background:var(--c1)}
+.host .gr-row input:focus-visible{outline:none;background:var(--c1)}
+.gr-row input{border-radius:8px;transition:background .15s}
+.host .cn-add:focus-within{outline:none;background:var(--c1)}
+/* añadir: botón suave de la app, sin bordes discontinuos */
+.ar-addrow{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px 0 14px;margin:0 0 16px;border:0;border-radius:20px;background:var(--c2);color:var(--on);font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background .15s}
+.ar-addrow:hover{background:color-mix(in srgb,var(--on) 10%,var(--c2))}
+.gr-list+.ar-addrow{margin-top:16px}
+/* apuntes: conexiones en una línea discreta al final */
+.np-cn{margin-top:18px}
