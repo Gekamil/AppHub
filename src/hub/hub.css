@@ -1516,3 +1516,21 @@ html.dark .host .efab{box-shadow:none;background:color-mix(in srgb,var(--p) 88%,
 .cn-pop button svg{color:var(--onv);flex:none}
 /* modo oscuro: el interruptor encendido es claro, así que su bolita va oscura */
 html.dark .host .sw.on:after{background:var(--op)}
+
+/* Hoy: base en tinta, el color sale de tus cosas y el acento solo en lo que se pulsa */
+.txtb{color:var(--on)}
+.txtb:hover{background:color-mix(in srgb,var(--on) 7%,transparent)}
+.hoystrip .sd{background:transparent}
+.hoystrip .sd.has{background:var(--c1)}
+.hoystrip .sd:not(.sel):hover{background:var(--c1)}
+.hoystrip .sd small{color:var(--onv)}
+.hoystrip .sd:not(.has):not(.sel) small{opacity:.6}
+.hoystrip .sd .sd-dots{margin:2px 0 1px}
+html .host .next{background:color-mix(in srgb,var(--rc,var(--on)) 11%,var(--s));color:var(--on);border:0}
+html .host .next small{color:color-mix(in srgb,var(--rc,var(--on)) 65%,var(--on))}
+html .host .next p{color:var(--onv)}
+html .host .next .bg2 .fil{background:var(--on);color:var(--s)}
+html .host .next.free{background:none;padding:6px 2px 4px}
+html .host .next.free small{color:var(--onv)}
+html .host .hoystrip .sd.sel{background:var(--p);color:var(--op)}
+.dcol.td{background:color-mix(in srgb,var(--on) 3%,transparent)}
