@@ -1564,3 +1564,5 @@ html .host .next.free small{color:var(--onv)}
 }
 .pill2.done{text-decoration:line-through;opacity:.5}
 @container (min-width:900px){.strip .sd:not(.has):not(.sel){background:transparent}.strip .sd:not(.sel):hover{background:var(--c1)}}
+/* app instalada: ocupa toda la pantalla hasta abajo (en iOS "inset:0" se queda corto con la barra de estado translúcida) */
+@media (display-mode:standalone){html,body{background:#fff}html.dark,html.dark body{background:#0e0e11}.host.hub-root{bottom:auto;height:100lvh}}
