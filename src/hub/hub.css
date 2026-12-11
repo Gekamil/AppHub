@@ -1471,10 +1471,7 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 /* apuntes: conexiones en una línea discreta al final */
 .np-cn{margin-top:18px}
 
-/* movimiento: cambiar de sección no desliza toda la pantalla, solo aparece; el calendario se mueve una sola vez y poco */
-@keyframes enter{from{opacity:0}}
-@keyframes enterb{from{opacity:0}}
-.enter,.enter-b{animation-duration:.2s}
+/* movimiento: el calendario se mueve una sola vez y poco */
 @keyframes goL{from{opacity:0;transform:translateX(18px)}}
 @keyframes goR{from{opacity:0;transform:translateX(-18px)}}
 .calbody.go-l .day-anim,.calbody.go-r .day-anim{animation:none}
@@ -1485,3 +1482,28 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .ffield:focus-within,.inrow:focus-within{border-color:var(--ol);box-shadow:none}
 .hub-in input:focus{border-color:var(--ol);box-shadow:none}
 .gn:focus-visible .hit{stroke:var(--ol);stroke-width:1.5}
+
+/* modo oscuro: el botón Nuevo sin halo de luz */
+html.dark .host .efab{box-shadow:none;background:color-mix(in srgb,var(--p) 88%,var(--s))}
+/* arrastrar Calendarios/Roles: la fila sigue al ratón al instante */
+.host .rfold>div>.rrow.swapdrag{transition:none!important}
+
+/* mapa: entregas cercanas, pulso suave, líneas que fluyen y leyenda que filtra */
+.gmap.no-note .gn-note,.gmap.no-note .ea-note,.gmap.no-note .eb-note{display:none}
+.gmap.no-grade .gn-grade,.gmap.no-grade .ea-grade,.gmap.no-grade .eb-grade{display:none}
+.gmap.no-task .gn-task,.gmap.no-task .ea-task,.gmap.no-task .eb-task,.gmap.no-task .gn-item,.gmap.no-task .ea-item,.gmap.no-task .eb-item,.gmap.no-task .gn-more,.gmap.no-task .ea-more,.gmap.no-task .eb-more{display:none}
+.gmap.no-ev .gn-ev,.gmap.no-ev .ea-ev,.gmap.no-ev .eb-ev{display:none}
+.gmap.no-link .gn-link,.gmap.no-link .ea-link,.gmap.no-link .eb-link{display:none}
+.gn.u-soon .dot{fill:var(--warn);opacity:1}
+.gn.u-late .dot{fill:var(--err);opacity:1}
+.gn .pulse{fill:none;stroke-width:1.4;pointer-events:none;transform-box:fill-box;transform-origin:center;animation:gpulse 2.8s ease-out infinite}
+.gn.u-soon .pulse{stroke:var(--warn)}.gn.u-late .pulse{stroke:var(--err)}
+@keyframes gpulse{from{opacity:.65;transform:scale(1)}to{opacity:0;transform:scale(3)}}
+.gmap.gm-hot .gm-e line.on{stroke-dasharray:5 4;animation:gflow .9s linear infinite}
+@keyframes gflow{to{stroke-dashoffset:-9}}
+.k-soon{background:var(--warn)}.k-late{background:var(--err)}.k-item{border:1.3px solid var(--onv)}
+.mp-k{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:4px 8px;margin:0 -8px;border-radius:8px;color:inherit;font:inherit;cursor:pointer;transition:opacity .15s,background .15s}
+.mp-k:hover{background:var(--c1)}
+.mp-k[aria-pressed=false]{opacity:.4;text-decoration:line-through}
+@media (prefers-reduced-motion:reduce){.gn .pulse,.gmap.gm-hot .gm-e line.on{animation:none}}
+.atag{display:inline-flex;align-items:center;gap:3px;vertical-align:-1px}.atag svg{opacity:.75}
