@@ -599,6 +599,26 @@ export async function parseNaturalLanguageTask(text) {
  * Aplica con seguridad un conjunto de acciones automáticas dictadas por la IA sobre la lista de tareas.
  * Soporta: add_tasks, update_task, delete_task, complete_task y make_recurring.
  */
+// La IA a veces pone tareas de hoy en horas que ya han pasado: se colocan desde ahora, una detrás de otra.
+// shortcut: no mira los huecos con otros eventos; si hace falta, que la IA lo resuelva o pregunte.
+const toMin = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : -1 }
+const estMin = (e) => { const s = String(e || ''); const h = s.match(/(\d+(?:[.,]\d+)?)\s*h/i), m = s.match(/(\d+)\s*m/i); const v = (h ? parseFloat(h[1].replace(',', '.')) * 60 : 0) + (m ? +m[1] : 0); return v || (+s > 0 ? +s : 45) }
+const hhmm = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
+export function keepFutureTimes(actions = [], now = new Date()) {
+  const today = getCalendarReference().todayYmd, nowMin = now.getHours() * 60 + now.getMinutes()
+  const items = actions.filter((a) => a && (a.type === 'add_task' || a.type === 'add_tasks')).flatMap((a) => a.tasks || (a.task ? [a.task] : []))
+    .filter((t) => t && (!t.date || t.date === today)).sort((a, b) => toMin(a.time) - toMin(b.time))
+  if (!items.some((t) => toMin(t.time) < nowMin)) return []
+  const moved = []
+  let cur = Math.ceil((nowMin + 1) / 15) * 15
+  for (const t of items) {
+    const d = estMin(t.est)
+    if (toMin(t.time) < cur) { if (cur + d > 24 * 60) break; t.date = today; t.time = hhmm(cur); moved.push(`${t.title} a las ${t.time}`) }
+    cur = Math.max(cur, toMin(t.time) + d)
+  }
+  return moved
+}
+
 export function applyAIActions(currentTasks = [], actions = []) {
   if (!actions || actions.length === 0) return currentTasks
 
@@ -1539,6 +1559,11 @@ REFERENCIA TEMPORAL EXACTA Y OBLIGATORIA:
 - PASADO MAÑANA es: ${afterTomorrowStr}
 - Hora actual aproximada: ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
 
+PLANIFICAR CON LA HORA ACTUAL (OBLIGATORIO):
+- Nunca pongas nada de HOY antes de la hora actual. Si el usuario no dice a qué hora, colócalo en el primer hueco libre desde ahora (redondeando al siguiente cuarto de hora), una actividad detrás de otra, sin solaparte con sus eventos.
+- Si no está claro cuándo lo quiere hacer, o no cabe hoy, PREGUNTA en "reply" antes de crear nada ("actions": []). Por ejemplo: "Son las 14:13; ¿empiezo las 4 h de Matemáticas ahora o prefieres otra hora?".
+- No escribas el esfuerzo (Low, Medium, High) en el texto de la respuesta.
+
 REGLAS DE BÚSQUEDA Y RESPUESTA (MÁXIMA PRIORIDAD):
 - Cuando el usuario pregunte por actividades, eventos, tareas o planes de "hoy" (${todayStr}), "mañana" (${tomorrowStr}), "esta semana" o cualquier fecha o calendario (como "Universidad", "Gimnasio", "Proyectos"):
   1. Revisa TODAS las tareas de la lista con date === fecha solicitada.
@@ -1693,6 +1718,8 @@ Devuelve ÚNICAMENTE un JSON con esta estructura exacta, sin texto adicional:
         })
       }
 
+      const moved = keepFutureTimes(actions)
+      if (moved.length) parsed.reply = `${parsed.reply || ''}\n\nComo esa hora ya había pasado, lo he movido: ${moved.join(', ')}.`.trim()
       if (parsed.reply || actions.length > 0) {
         return {
           reply: parsed.reply || 'He procesado tu petición correctamente.',

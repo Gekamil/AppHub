@@ -162,7 +162,7 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: var(--font-body-md);
+  font-family: var(--hub-font, Lexend), system-ui, sans-serif; /* same stack as .hub; Inter isn't loaded */
   color: var(--color-on-surface);
   background-color: var(--color-surface-subtle);
   transition: background-color 0.35s cubic-bezier(0.16, 1, 0.3, 1), color 0.35s cubic-bezier(0.16, 1, 0.3, 1);
@@ -380,7 +380,7 @@ html:not(.dark):not(:has(.landing-root)) body {
   color: #080808;
 }
 
-html:not(.dark) main:not(.landing-main) {
+html:not(.dark) main:not(.landing-main):not(.host main) { /* legacy pages only; .host is the hub app */
   background-color: #fafafa;
 }
 

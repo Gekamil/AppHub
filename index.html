@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/logo.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>StudentHub</title>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#fcfbff" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -19,18 +19,32 @@
       (function() {
         try {
           var b = JSON.parse(localStorage.getItem('hub_boot') || '{}');
-          var t = b.theme || 'system';
+          var t = b.theme || 'light';
           var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           var h = document.documentElement;
           h.classList.toggle('dark', dark);
           h.setAttribute('data-theme', t);
-          h.setAttribute('data-accent', b.accent || 'violeta');
+          h.setAttribute('data-accent', b.look === 2 && b.accent ? b.accent : (!b.accent || b.accent === 'violeta' ? 'tinta' : b.accent));
           h.removeAttribute('data-theme-style');
           var fonts = { 'Lexend': 1, 'Inter': 1, 'Plus Jakarta Sans': 1, 'DM Sans': 1, 'Atkinson Hyperlegible': 1 };
           if (b.font === 'Sistema') h.style.setProperty('--hub-font', 'system-ui');
           else if (b.font && fonts[b.font]) h.style.setProperty('--hub-font', "'" + b.font + "'");
           if (dark) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0e0e11');
         } catch(e) {}
+
+        // el icono de la pestaña es el logo con el color elegido en Apariencia
+        (function () {
+          var COL = { tinta: '#18181b', violeta: '#5b45d6', azul: '#2f5bd3', verde: '#1f7a55', rosa: '#b0306a' }, svg = null, url = null;
+          function paint() {
+            var c = COL[document.documentElement.getAttribute('data-accent')] || COL.tinta, l = document.querySelector('link[rel=icon]');
+            if (!svg || !l) return;
+            if (url) URL.revokeObjectURL(url);
+            url = URL.createObjectURL(new Blob([svg.replace(/#5b45d6/g, c)], { type: 'image/svg+xml' }));
+            l.type = 'image/svg+xml'; l.href = url;
+          }
+          fetch('/logo.svg').then(function (r) { return r.text(); }).then(function (t) { svg = t; paint(); }).catch(function () {});
+          new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-accent'] });
+        })();
 
         if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
           window.addEventListener('load', function() {

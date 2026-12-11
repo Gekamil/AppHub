@@ -123,11 +123,13 @@ export const toOld = (x) => {
 
 /* ---------- preferencias ---------- */
 export const DEFAULT_PREFS = () => ({
-  hidden: [], theme: 'system', accent: 'violeta', font: 'Lexend',
+  hidden: [], navOff: [], areas: [], theme: 'light', accent: 'tinta', look: 2, font: 'Lexend',
   notif: { before: true, mins: '10 min', sound: false, brief: true, late: true }, wa: { brief: true, chat: true, ia: false },
   topics: [], interest: {}, rated: {}, saved: [], read: [], hiddenNews: [], coachHub: false,
 })
 const PREF_KEYS = Object.keys(DEFAULT_PREFS())
+// look 2 (dic 2026): el violeta dejó de ser el color por defecto; quien lo tenía sin elegirlo pasa a tinta
+const migrateLook = (p) => (p && p.look !== 2 ? { ...p, accent: !p.accent || p.accent === 'violeta' ? 'tinta' : p.accent, look: 2 } : p)
 const prefsKey = (user) => `hub_prefs_${isGuestUser(user) ? 'guest' : user.uid}`
 const readRoles = () => { try { const r = JSON.parse(localStorage.getItem('app_shared_roles') || 'null'); if (Array.isArray(r) && r.length) return r } catch (e) {} return DEFAULT_OLD_ROLES }
 
@@ -136,7 +138,7 @@ export function loadState(user) {
   const first = roles[0]?.id
   const cals = getUserCalendars(user).map(calFromOld)
   let prefs = {}
-  try { prefs = JSON.parse(localStorage.getItem(prefsKey(user)) || '{}') } catch (e) {}
+  try { prefs = migrateLook(JSON.parse(localStorage.getItem(prefsKey(user)) || '{}')) } catch (e) {}
   const base = {
     items: getUserTasks(user).filter((t) => t && t.id != null).map((t) => fromOld(t, first)),
     roles, cals,
@@ -187,8 +189,8 @@ export function persist(S, user) {
     if (j.roles !== lastSent.roles) patch.roles = roles
     if (j.prefs !== lastSent.prefs) patch.hubPrefs = prefs
     if (Object.keys(patch).length) syncStateToCloud(patch)
-    // calendarios propios compartidos: publicar sus eventos para quien tenga el código
-    S.cals.filter((c) => c.ty === 'own' && c.code).forEach((c) => {
+    // calendarios compartidos (propios o a los que te uniste): publicar sus eventos para los demás
+    S.cals.filter((c) => (c.ty === 'own' || c.ty === 'shared') && c.code).forEach((c) => {
       publishSharedCalendarUpdate(c.code, calToOld(c), tasks.filter((t) => String(t.calendarId) === c.id)).catch(() => {})
     })
     lastSent = j
@@ -231,7 +233,7 @@ export function watchCloud(user, onRemote) {
       const j = JSON.stringify(data.hubPrefs)
       if (j !== lastSent.prefs) {
         lastSent.prefs = j
-        patch.prefs = data.hubPrefs
+        patch.prefs = migrateLook(data.hubPrefs)
         try { localStorage.setItem(prefsKey(user), j) } catch (e) {}
       }
     }

@@ -11,6 +11,12 @@ const SHARED_STORE_PREFIX = 'studenthub_shared_calendar_'
 const FIREBASE_CONFIG_KEY = 'studenthub_custom_firebase_config'
 
 let broadcastChannel = null
+// último contenido enviado o recibido por código: evita reenviar lo que acaba de llegar (bucle de ecos)
+// shortcut: si dos personas editan a la vez (<1 s) gana la última escritura; si molesta, guardar por evento
+const lastSeen = new Map()
+const sig = (events) => JSON.stringify((events || []).map(({ calendarId, ...e }) => e))
+export const markSeen = (code, events) => lastSeen.set(normalizeShareCode(code), sig(events))
+const seen = (code, events) => { const s = sig(events); if (lastSeen.get(code) === s) return true; lastSeen.set(code, s); return false }
 try {
   if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
     broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL_NAME)
@@ -74,6 +80,7 @@ export function saveLocalSharedCalendarData(shareCode, calendarData, events = []
 export async function publishSharedCalendarUpdate(shareCode, calendarData, events = []) {
   if (!shareCode) return
   const code = normalizeShareCode(shareCode)
+  if (seen(code, events)) return
   const payload = saveLocalSharedCalendarData(code, calendarData, events)
 
   // 1. Notificar a todas las ventanas / pestañas locales en tiempo real (<1ms)
@@ -147,7 +154,7 @@ export function subscribeToSharedCalendar(shareCode, onUpdate) {
 
   // Handler para BroadcastChannel
   const handleBroadcast = (event) => {
-    if (event.data?.type === 'SHARED_CALENDAR_UPDATED' && event.data.payload?.shareCode === code) {
+    if (event.data?.type === 'SHARED_CALENDAR_UPDATED' && event.data.payload?.shareCode === code && !seen(code, event.data.payload.events)) {
       onUpdate(event.data.payload.calendar, event.data.payload.events || [])
     }
   }
@@ -164,7 +171,7 @@ export function subscribeToSharedCalendar(shareCode, onUpdate) {
     eventSource.onmessage = (msg) => {
       try {
         const parsed = JSON.parse(msg.data)
-        if (parsed.type === 'shared_calendar_updated' && parsed.shareCode === code) {
+        if (parsed.type === 'shared_calendar_updated' && parsed.shareCode === code && !seen(code, parsed.events)) {
           onUpdate(parsed.calendar, parsed.events || [])
         }
       } catch (e) {}
@@ -248,7 +255,7 @@ function subscribeToFirestore(code, onUpdate) {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data()
-          if (data && data.calendar) {
+          if (data && data.calendar && !seen(code, data.events)) {
             onUpdate(data.calendar, data.events || [])
           }
         }

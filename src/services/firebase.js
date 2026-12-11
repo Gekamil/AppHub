@@ -2,8 +2,9 @@
 // Sincronizado en tiempo real con Firebase Firestore entre todos los dispositivos (Android, iOS, PC y Web)
 // Con deduplicación automática, unificación estricta de cuentas por correo y preservación de tareas
 
-import { db } from './firebaseConfig.js'
-import { doc, getDoc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore'
+import { db, auth } from './firebaseConfig.js'
+import { doc, getDoc, setDoc, deleteDoc, onSnapshot, deleteField } from 'firebase/firestore'
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth'
 import { API_BASE } from './baileysBridge.js'
 
 const ACCOUNTS_DB_KEY = 'studenthub_accounts_database'
@@ -35,6 +36,32 @@ const fetchWithTimeout = async (url, options = {}, timeoutMs = 6000) => {
     if (timer) clearTimeout(timer)
   }
 }
+
+// Firebase Authentication guarda la contraseña cifrada y envía el correo real de recuperación.
+// La contraseña en claro de una cuenta antigua solo se usa una vez: al entrar se pasa a Firebase Auth y se borra.
+// Mientras Auth no esté activado en la consola de Firebase ('off'), todo sigue funcionando como antes.
+const AUTH_OFF = ['auth/operation-not-allowed', 'auth/configuration-not-found', 'auth/admin-restricted-operation']
+const authSignIn = async (email, pass) => { // 'ok' | 'bad' | 'off' | 'net'
+  try { await signInWithEmailAndPassword(auth, email, pass); return 'ok' } catch (e) {
+    const c = e?.code || ''
+    if (AUTH_OFF.includes(c)) return 'off'
+    if (c === 'auth/too-many-requests') throw new Error('Demasiados intentos seguidos. Espera unos minutos o recupera tu contraseña.')
+    if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-login-credentials') return 'bad'
+    return 'net'
+  }
+}
+const authCreate = async (email, pass) => { // 'ok' | 'exists' | 'weak' | 'off' | 'net'
+  try { await createUserWithEmailAndPassword(auth, email, pass); return 'ok' } catch (e) {
+    const c = e?.code || ''
+    if (c === 'auth/email-already-in-use') return 'exists'
+    if (c === 'auth/weak-password') return 'weak'
+    if (AUTH_OFF.includes(c)) return 'off'
+    return 'net'
+  }
+}
+// la cuenta ya vive en Firebase Auth: quitar de Firestore la contraseña y cualquier código de recuperación en claro
+const markMigrated = (docId) => (db ? setDoc(doc(db, 'shared_calendars', docId), { authMigrated: true, password: deleteField(), recoveryPending: deleteField() }, { merge: true }).catch(() => {}) : Promise.resolve())
+const WRONG_PASS = 'Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.'
 
 const parseIsoTs = (val) => {
   const t = Date.parse(val || '')
@@ -218,6 +245,8 @@ export const loginUser = async (email, password) => {
   }
 
   const docId = getAccountDocId(trimmedEmail)
+  const authState = await authSignIn(trimmedEmail, password)
+  let authOK = authState === 'ok'
   let renderAcc = null
   let firestoreAcc = null
   let renderUnauthorized = false
@@ -246,8 +275,9 @@ export const loginUser = async (email, password) => {
     firestoreAcc = firestoreRes.value.data()
   }
 
-  if (renderUnauthorized && (!firestoreAcc || !firestoreAcc.password || firestoreAcc.password !== password)) {
-    throw new Error('Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.')
+  if (!authOK && authState === 'bad' && firestoreAcc?.authMigrated) throw new Error(WRONG_PASS)
+  if (!authOK && renderUnauthorized && (!firestoreAcc || !firestoreAcc.password || firestoreAcc.password !== password)) {
+    throw new Error(WRONG_PASS)
   }
 
   const cloudAccount = pickFresherAccount(renderAcc, firestoreAcc)
@@ -264,8 +294,15 @@ export const loginUser = async (email, password) => {
 
   // Validar contraseña antes de fusionar o exponer datos
   const expectedPass = cloudAccount?.password || localAccount?.password
-  if (expectedPass && password !== expectedPass) {
-    throw new Error('Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.')
+  if (!authOK) {
+    if (expectedPass && password !== expectedPass) throw new Error(WRONG_PASS)
+    // contraseña antigua correcta: crear la cuenta en Firebase Auth con ella
+    if (authState === 'bad') {
+      const c = await authCreate(trimmedEmail, password)
+      if (c === 'exists') throw new Error(WRONG_PASS) // ya se cambió con el correo de recuperación
+      if (c === 'weak') throw new Error('Tu contraseña es demasiado corta. Usa "¿Has olvidado tu contraseña?" para crear una nueva.')
+      authOK = c === 'ok'
+    }
   }
 
   // Elegir la copia canónica más reciente; si la nube es más reciente o igual, respetar borrados hechos en otro dispositivo
@@ -311,7 +348,7 @@ export const loginUser = async (email, password) => {
     ...baseAccount,
     email: trimmedEmail,
     displayName: (localIsNewer ? localAccount?.displayName : cloudAccount?.displayName) || localAccount?.displayName || cloudAccount?.displayName || trimmedEmail.split('@')[0],
-    password: expectedPass || password,
+    ...(authOK ? {} : { password: expectedPass || password }),
     tasks: mergedTasks,
     calendars: mergedCals,
     ...(mergedRoles ? { roles: mergedRoles, categories: mergedRoles } : {}),
@@ -321,7 +358,7 @@ export const loginUser = async (email, password) => {
   // Reconciliar nube en segundo plano
   try {
     if (db) {
-      setDoc(doc(db, 'shared_calendars', docId), mergedUser, { merge: true }).catch(() => {})
+      setDoc(doc(db, 'shared_calendars', docId), mergedUser, { merge: true }).then(() => authOK && markMigrated(docId)).catch(() => {})
     }
     fetchWithTimeout(`${API_BASE}/api/auth/register`, {
       method: 'POST',
@@ -330,6 +367,7 @@ export const loginUser = async (email, password) => {
     }, 6000).catch(() => {})
   } catch (e) {}
 
+  if (authOK) { delete mergedUser.password; delete mergedUser.recoveryPending; mergedUser.authMigrated = true }
   // Guardar en la caché local del dispositivo (asegurando una sola cuenta por email)
   const updatedAccounts = getAllAccounts().filter((a) => a.email && a.email.toLowerCase() !== trimmedEmail)
   updatedAccounts.push(mergedUser)
@@ -430,7 +468,10 @@ export const registerUser = async (email, password, displayName = '') => {
     return loginUser(trimmedEmail, password || existing.password)
   }
 
-  // Si es una cuenta 100% nueva:
+  // Si es una cuenta 100% nueva: primero en Firebase Auth (si está activado)
+  const created = await authCreate(trimmedEmail, password)
+  if (created === 'exists') return loginUser(trimmedEmail, password)
+  if (created === 'weak') throw new Error('La contraseña debe tener al menos 6 caracteres')
   const defaultCalendars = [
     {
       id: 'cal-default',
@@ -471,7 +512,7 @@ export const registerUser = async (email, password, displayName = '') => {
     uid: 'user-' + Date.now(),
     displayName: displayName.trim() || trimmedEmail.split('@')[0],
     email: trimmedEmail,
-    password: password || '123456',
+    ...(created === 'ok' ? { authMigrated: true } : { password: password || '123456' }),
     plan: 'Pro',
     focusStatus: 'Deep Work Block',
     location: 'Málaga, ES',
@@ -511,146 +552,42 @@ export const registerUser = async (email, password, displayName = '') => {
   return newUser
 }
 
-const randomSixDigitCode = () => {
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    const arr = new Uint32Array(1)
-    crypto.getRandomValues(arr)
-    return String(100000 + (arr[0] % 900000))
-  }
-  return String(Math.floor(100000 + Math.random() * 900000))
-}
-
-// Solicitar código de 6 dígitos para recuperar una cuenta por correo
+// Recuperar contraseña: Firebase envía un correo real con un enlace para elegir una contraseña nueva.
+// Una cuenta antigua que aún no está en Firebase Auth se crea ahí con una contraseña aleatoria que nadie conoce;
+// el enlace del correo es la única forma de ponerle una nueva.
 export const requestPasswordReset = async (email) => {
   const trimmedEmail = (email || '').trim().toLowerCase()
-  if (!/^\S+@\S+\.\S+$/.test(trimmedEmail)) {
-    throw new Error('Escribe un correo válido')
-  }
+  if (!/^\S+@\S+\.\S+$/.test(trimmedEmail)) throw new Error('Escribe un correo válido')
   const docId = getAccountDocId(trimmedEmail)
+  const OFF = 'La recuperación por correo todavía no está activada. Inténtalo más tarde.'
 
-  try {
-    const res = await fetchWithTimeout(`${API_BASE}/api/auth/request-reset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: trimmedEmail }),
-    }, 6000)
-    const ct = res.headers.get('content-type') || ''
-    if (ct.includes('application/json')) {
-      const data = await res.json().catch(() => ({}))
-      if (res.ok && data?.success) {
-        return { delivery: data.delivery || 'fallback', previewCode: data.previewCode || null }
-      }
-      if (res.status === 400) {
-        throw new Error(data.error || 'No se pudo generar el código')
-      }
-    }
-  } catch (e) {
-    if (e.message && !/abort|network|fetch/i.test(e.message) && /No se pudo generar/.test(e.message)) throw e
-  }
-
-  // Respaldo vía Firestore + caché local
-  let target = null
+  let legacy = null
   if (db) {
+    try { const snap = await getDoc(doc(db, 'shared_calendars', docId)); if (snap.exists()) legacy = snap.data() } catch (e) {}
+  }
+  if (!legacy) {
     try {
-      const snap = await getDoc(doc(db, 'shared_calendars', docId))
-      if (snap.exists()) target = snap.data()
+      const r = await fetchWithTimeout(`${API_BASE}/api/user/data?email=${encodeURIComponent(trimmedEmail)}`, {}, 15000)
+      if (r.ok) { const d = await r.json().catch(() => null); if (d?.user) legacy = d.user }
     } catch (e) {}
   }
-  if (!target) {
-    const accounts = getAllAccounts()
-    target = accounts.find((a) => a.email && a.email.toLowerCase() === trimmedEmail) || null
+  if (legacy && !legacy.authMigrated) {
+    const rnd = new Uint32Array(6)
+    crypto.getRandomValues(rnd)
+    const c = await authCreate(trimmedEmail, Array.from(rnd, (n) => n.toString(36)).join('') + 'Aa1')
+    if (c === 'off') throw new Error(OFF)
+    if (c === 'ok') { await signOut(auth).catch(() => {}); await markMigrated(docId) }
   }
-  if (!target) {
-    throw new Error('No existe ninguna cuenta registrada con ese correo electrónico.')
-  }
-
-  const code = randomSixDigitCode()
-  const pending = { code, expiresAt: Date.now() + 15 * 60 * 1000, attempts: 0 }
-  try { localStorage.setItem(`studenthub_reset_${docId}`, JSON.stringify(pending)) } catch (e) {}
-  if (db) {
-    await setDoc(doc(db, 'shared_calendars', docId), { recoveryPending: pending }, { merge: true }).catch(() => {})
-  }
-  return { delivery: 'fallback', previewCode: code }
-}
-
-// Verificar código de recuperación, cambiar la contraseña e iniciar sesión
-export const confirmPasswordReset = async (email, code, newPassword) => {
-  const trimmedEmail = (email || '').trim().toLowerCase()
-  const cleanCode = String(code || '').trim()
-  if (!/^\S+@\S+\.\S+$/.test(trimmedEmail)) throw new Error('Escribe un correo válido')
-  if (!/^\d{6}$/.test(cleanCode)) throw new Error('Introduce el código de 6 dígitos')
-  if (!newPassword || String(newPassword).length < 6) {
-    throw new Error('La nueva contraseña debe tener al menos 6 caracteres')
-  }
-
-  const docId = getAccountDocId(trimmedEmail)
-  let handledByServer = false
-
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/api/auth/confirm-reset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: trimmedEmail, code: cleanCode, newPassword }),
-    }, 6000)
-    const ct = res.headers.get('content-type') || ''
-    if (ct.includes('application/json')) {
-      const data = await res.json().catch(() => ({}))
-      if (res.ok && data?.success) {
-        handledByServer = true
-      } else if (res.status === 400 || res.status === 429) {
-        throw new Error(data.error || 'No se pudo verificar el código')
-      }
-    }
+    await sendPasswordResetEmail(auth, trimmedEmail)
   } catch (e) {
-    if (e.message && /Código|caducado|Demasiados|Revisa/.test(e.message)) throw e
+    const c = e?.code || ''
+    if (AUTH_OFF.includes(c)) throw new Error(OFF)
+    if (c === 'auth/invalid-email') throw new Error('Escribe un correo válido')
+    if (c === 'auth/too-many-requests') throw new Error('Has pedido varios correos seguidos. Espera unos minutos.')
+    if (c !== 'auth/user-not-found') throw new Error('No se pudo enviar el correo. Revisa tu conexión e inténtalo de nuevo.')
   }
-
-  if (!handledByServer) {
-    let cloudData = null
-    if (db) {
-      try {
-        const snap = await getDoc(doc(db, 'shared_calendars', docId))
-        if (snap.exists()) cloudData = snap.data()
-      } catch (e) {}
-    }
-    let localPending = null
-    try { localPending = JSON.parse(localStorage.getItem(`studenthub_reset_${docId}`) || 'null') } catch (e) {}
-    const entry = cloudData?.recoveryPending || localPending
-    if (!entry || !entry.code || Date.now() > Number(entry.expiresAt || 0)) {
-      try { localStorage.removeItem(`studenthub_reset_${docId}`) } catch (e) {}
-      throw new Error('El código ha caducado o no es válido. Pide uno nuevo.')
-    }
-    if ((entry.attempts || 0) >= 5) {
-      throw new Error('Demasiados intentos. Solicita un código nuevo.')
-    }
-    if (cleanCode !== String(entry.code)) {
-      const nextEntry = { ...entry, attempts: (entry.attempts || 0) + 1 }
-      try { localStorage.setItem(`studenthub_reset_${docId}`, JSON.stringify(nextEntry)) } catch (e) {}
-      if (db) setDoc(doc(db, 'shared_calendars', docId), { recoveryPending: nextEntry }, { merge: true }).catch(() => {})
-      throw new Error('Código incorrecto. Compruébalo e inténtalo de nuevo.')
-    }
-
-    const updatedFields = { password: String(newPassword), recoveryPending: null, updatedAt: new Date().toISOString() }
-    await Promise.allSettled([
-      db ? setDoc(doc(db, 'shared_calendars', docId), updatedFields, { merge: true }) : Promise.resolve(),
-      fetchWithTimeout(`${API_BASE}/api/user/sync`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: trimmedEmail, password: String(newPassword) }),
-      }, 6000),
-    ])
-  }
-
-  try { localStorage.removeItem(`studenthub_reset_${docId}`) } catch (e) {}
-  const accounts = getAllAccounts()
-  const idx = accounts.findIndex((a) => a.email && a.email.toLowerCase() === trimmedEmail)
-  if (idx >= 0) {
-    accounts[idx].password = String(newPassword)
-    accounts[idx].updatedAt = new Date().toISOString()
-    saveAllAccounts(accounts)
-  }
-
-  return loginUser(trimmedEmail, String(newPassword))
+  return { delivery: 'email' }
 }
 
 // Cambiar de cuenta activa con 1 click
@@ -694,6 +631,7 @@ export const deleteAccount = async (uid) => {
     const docId = getAccountDocId(targetEmail)
     await Promise.allSettled([
       db ? deleteDoc(doc(db, 'shared_calendars', docId)) : Promise.resolve(),
+      auth.currentUser && auth.currentUser.email === targetEmail.toLowerCase() ? auth.currentUser.delete() : Promise.resolve(),
       fetchWithTimeout(`${API_BASE}/api/auth/delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -748,6 +686,7 @@ export const updateUserProfileData = async (data) => {
 
 // Cerrar sesión
 export const logoutUser = async () => {
+  signOut(auth).catch(() => {})
   localStorage.setItem('studenthub_is_authenticated', 'false')
   localStorage.removeItem('app_global_tasks')
   localStorage.removeItem('app_shared_roles')

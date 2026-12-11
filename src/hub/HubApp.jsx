@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { getCurrentUser, isGuestUser, loginUser, registerUser, requestPasswordReset, confirmPasswordReset, GUEST_USER } from '../services/firebase'
-import { mountHub, mark } from './engine'
+import { getCurrentUser, isGuestUser, loginUser, registerUser, requestPasswordReset, GUEST_USER } from '../services/firebase'
+import { mountHub, logo } from './engine'
 import './hub.css'
 
 // El navegador ofrece instalar la app (PWA); lo guardamos para el botón de Ajustes
@@ -11,7 +11,7 @@ if (typeof window !== 'undefined') {
 const GUEST_FLAG = 'hub_guest_mode'
 
 function Logo({ size = 56 }) {
-  return <span style={{ display: 'inline-flex' }} dangerouslySetInnerHTML={{ __html: mark(size) }} />
+  return <span style={{ display: 'inline-flex' }} dangerouslySetInnerHTML={{ __html: logo(size) }} />
 }
 
 function Login({ onDone }) {
@@ -19,22 +19,14 @@ function Login({ onDone }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
-  const [pass2, setPass2] = useState('')
   const [recStep, setRecStep] = useState(1)
-  const [recCode, setRecCode] = useState('')
-  const [recDelivery, setRecDelivery] = useState('')
-  const [previewCode, setPreviewCode] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
 
   const openRecover = () => {
     setMode('recover')
     setRecStep(1)
-    setRecCode('')
     setPass('')
-    setPass2('')
-    setRecDelivery('')
-    setPreviewCode('')
     setErr('')
   }
 
@@ -44,12 +36,10 @@ function Login({ onDone }) {
     if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return setErr('Escribe un correo válido')
     setBusy(true)
     try {
-      const res = await requestPasswordReset(cleanEmail)
-      setRecDelivery(res.delivery)
-      setPreviewCode(res.previewCode || '')
+      await requestPasswordReset(cleanEmail)
       setRecStep(2)
     } catch (ex) {
-      setErr(ex?.message || 'No se pudo enviar el código. Inténtalo de nuevo.')
+      setErr(ex?.message || 'No se pudo enviar el correo. Inténtalo de nuevo.')
     } finally {
       setBusy(false)
     }
@@ -61,18 +51,7 @@ function Login({ onDone }) {
     const cleanEmail = email.trim().toLowerCase()
     if (mode === 'recover') {
       if (recStep === 1) return sendCode()
-      if (!/^\d{6}$/.test(recCode.trim())) return setErr('Introduce el código de 6 dígitos')
-      if (pass.length < 6) return setErr('La nueva contraseña debe tener al menos 6 caracteres')
-      if (pass !== pass2) return setErr('Las contraseñas no coinciden')
-      setBusy(true)
-      try {
-        const nextUser = await confirmPasswordReset(cleanEmail, recCode.trim(), pass)
-        localStorage.removeItem(GUEST_FLAG)
-        onDone(nextUser || getCurrentUser())
-      } catch (ex) {
-        setErr(ex?.message || 'No se pudo cambiar la contraseña.')
-        setBusy(false)
-      }
+      setMode('login')
       return
     }
 
@@ -114,31 +93,22 @@ function Login({ onDone }) {
           {mode === 'recover' ? (
             recStep === 1 ? (
               <>
-                <p className="login-sub">Introduce tu correo para recibir un código de 6 dígitos y elegir una nueva contraseña.</p>
+                <p className="login-sub">Escribe tu correo y te enviaremos un enlace para crear una contraseña nueva.</p>
                 <label className="ffield sm"><span>Correo</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" placeholder="tu@correo.com" /></label>
                 {err && <p className="err-t" role="alert">{err}</p>}
-                <button key="btn-rec-send" type="submit" className="filled login-go" disabled={busy}>{busy ? 'Enviando…' : 'Enviar código'}</button>
+                <button key="btn-rec-send" type="submit" className="filled login-go" disabled={busy}>{busy ? 'Enviando…' : 'Enviar enlace'}</button>
               </>
             ) : (
               <>
                 <div className="login-info" role="status">
-                  {recDelivery === 'email' ? (
-                    <p>Hemos enviado un código de 6 dígitos a <b>{email.trim().toLowerCase()}</b>. Revisa tu bandeja o carpeta de spam.</p>
-                  ) : (
-                    <>
-                      <p>Código de verificación temporal para <b>{email.trim().toLowerCase()}</b> (válido 15 min):</p>
-                      {previewCode && <strong className="login-code" data-testid="recovery-code">{previewCode}</strong>}
-                    </>
-                  )}
+                  <p>Si hay una cuenta con <b>{email.trim().toLowerCase()}</b>, te acabamos de enviar un correo con un enlace para crear una contraseña nueva. Ábrelo, elige la contraseña y vuelve aquí para entrar.</p>
+                  <p>Si no lo ves en unos minutos, mira en la carpeta de spam.</p>
                 </div>
-                <label className="ffield sm"><span>Código de verificación</span><input value={recCode} onChange={(e) => setRecCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Código de 6 dígitos" /></label>
-                <label className="ffield sm"><span>Nueva contraseña</span><input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="new-password" placeholder="Al menos 6 caracteres" /></label>
-                <label className="ffield sm"><span>Repetir nueva contraseña</span><input type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} autoComplete="new-password" placeholder="Repite la nueva contraseña" /></label>
                 {err && <p className="err-t" role="alert">{err}</p>}
-                <button key="btn-rec-save" type="submit" className="filled login-go" disabled={busy}>{busy ? 'Guardando…' : 'Cambiar contraseña'}</button>
+                <button key="btn-rec-back" type="submit" className="filled login-go">Volver a iniciar sesión</button>
                 <div className="login-links">
-                  <button type="button" className="txtb" disabled={busy} onClick={sendCode}>Reenviar código</button>
-                  <button type="button" className="txtb" disabled={busy} onClick={() => { setRecStep(1); setErr(''); setPreviewCode(''); setRecCode('') }}>Cambiar correo</button>
+                  <button type="button" className="txtb" disabled={busy} onClick={sendCode}>{busy ? 'Enviando…' : 'Reenviar correo'}</button>
+                  <button type="button" className="txtb" disabled={busy} onClick={() => { setRecStep(1); setErr('') }}>Cambiar correo</button>
                 </div>
               </>
             )
