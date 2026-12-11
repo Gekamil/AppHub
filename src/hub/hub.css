@@ -1528,6 +1528,7 @@ html.dark .host .sw.on:after{background:var(--op)}
 .hoystrip .sd:not(.has):not(.sel) small{opacity:.6}
 .hoystrip .sd .sd-dots{margin:2px 0 1px}
 html .host .hoystrip .sd.sel{background:var(--p);color:var(--op)}
+.hoystrip .sd.sel small{color:var(--op);opacity:.75}
 }
 html .host .next{background:color-mix(in srgb,var(--rc,var(--on)) 11%,var(--s));color:var(--on);border:0}
 html .host .next small{color:color-mix(in srgb,var(--rc,var(--on)) 65%,var(--on))}
@@ -1561,3 +1562,5 @@ html .host .next.free small{color:var(--onv)}
 .strip .sd.today:not(.sel) b{color:var(--on);box-shadow:inset 0 0 0 1.5px var(--line)}
 .strip .sd.sel .sd-dots i{background:var(--now)!important;opacity:1}
 }
+.pill2.done{text-decoration:line-through;opacity:.5}
+@container (min-width:900px){.strip .sd:not(.has):not(.sel){background:transparent}.strip .sd:not(.sel):hover{background:var(--c1)}}
