@@ -1342,41 +1342,69 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .gr-tk:focus-visible{outline:2px solid var(--p);outline-offset:2px}
 .gr-sub{padding:0 0 10px 12px;margin-left:4px;border-left:2px solid var(--line)}
 /* ---------- mapa ---------- */
-.ar-map{border-radius:22px;background:var(--c1);overflow:hidden}
-.ar-map svg{display:block;width:100%;height:auto;font-family:inherit}
-.ar-map line{stroke:var(--ol);stroke-width:1.2;opacity:.5}
-.ar-map line.e-c{opacity:.32;stroke-width:1}
-.ar-map line.e-l{stroke:var(--onv);opacity:.6;stroke-width:1.3;stroke-dasharray:4 4}
-.mn{outline:none}
-.mn[data-act]{cursor:pointer}
-.mn text{font-size:14px;fill:var(--onv);text-anchor:middle;pointer-events:none}
-.mn text.mlb{text-anchor:start;font-size:13.5px}
-.mn-more text.mlb{text-anchor:middle;font-size:12.5px;fill:var(--ol)}
-.mn-area text{font-size:16px;font-weight:600;fill:var(--on)}
-.mn-note circle:first-child{fill:var(--on)}
-.mn-note text{fill:var(--on);font-weight:500}
-.mn-grade circle:first-child{fill:var(--s);stroke:var(--on);stroke-width:1.6}
-.mn-grade text{fill:var(--on);font-weight:500}
-.mn-grade text.gv{font-size:12px;font-weight:600;fill:var(--on)}
-.mn-task rect,.mn-item rect{fill:var(--s);stroke:var(--on);stroke-width:1.6}
-.mn-task.done rect{fill:var(--p);stroke:var(--p)}
-.mn-task .ck{fill:none;stroke:var(--op);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.mn-task.done text{fill:var(--ol);text-decoration:line-through}
-.mn-ev rect{fill:var(--onv)}
-.mn-link circle:first-child{fill:var(--s);stroke:var(--onv);stroke-width:1.6}
-.mn.far{opacity:.55}
-.mn .hit{fill:transparent;stroke:none}
-.mn[data-act]:hover text,.mn[data-act]:focus-visible text{fill:var(--on)}
-.mn-note[data-act]:hover circle:first-child,.mn-note:focus-visible circle:first-child{fill:var(--p)}
-.mn-grade[data-act]:hover circle:first-child,.mn-task:hover rect,.mn-item:hover rect,.mn-link:hover circle:first-child,.mn[data-act]:focus-visible>:first-child{stroke:var(--p)}
-.mn-area[data-act]:hover path,.mn-area[data-act]:focus-visible path{opacity:.8}
-.mp-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:12px;color:var(--onv);font-size:12.5px}
-.mp-key span{display:inline-flex;align-items:center;gap:7px}
-.mp-key i{width:10px;height:10px;display:inline-block;box-sizing:border-box}
-.k-note{border-radius:50%;background:var(--on)}.k-grade{border-radius:50%;border:1.6px solid var(--on)}.k-task{border:1.6px solid var(--on);border-radius:3px}.k-ev{background:var(--onv);transform:rotate(45deg) scale(.85);border-radius:1px}.k-link{border:1.6px solid var(--onv);border-radius:50%}
-.mp-hint{margin-left:auto}
 @container (max-width:899px){.mp-hint{margin-left:0;flex-basis:100%}.nt-grid{grid-template-columns:1fr}}
 .host .tl-add input:focus-visible{outline:none}
 .tl-add:focus-within{box-shadow:inset 0 -1.5px 0 var(--olv)}
 .gr-tk{justify-self:start;font-size:13px;gap:4px}.gr-tk span{color:var(--onv)}
-.ar-map.mscroll{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}.ar-map.mscroll::-webkit-scrollbar{display:none}
+
+/* mapa como el grafo de Obsidian: puntos pequeños, líneas finas, nombres discretos que se aclaran al acercar */
+.gmap{position:relative;height:min(62vh,560px);min-height:360px;border-radius:22px;background:var(--c1);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.gmap.grabbing{cursor:grabbing}
+.gm-svg{display:block;width:100%;height:100%;font-family:inherit}
+.gm-e line{stroke:var(--ol);stroke-width:.9;opacity:.38;vector-effect:non-scaling-stroke;transition:opacity .18s,stroke .18s}
+.gm-e line.e-l{stroke-dasharray:3 4;opacity:.5}
+.gn{outline:none;transition:opacity .18s}
+.gn[data-act]{cursor:pointer}
+.gn .hit{fill:transparent}
+.gn .dot{fill:var(--onv);transition:fill .15s}
+.gn text{font-size:12px;fill:var(--onv);text-anchor:middle;pointer-events:none;opacity:.85;paint-order:stroke;stroke:var(--c1);stroke-width:3px;stroke-linejoin:round;transition:opacity .18s}
+.gn.sm text{font-size:11px;opacity:.7}
+.gn-area text{font-size:13.5px;font-weight:600;fill:var(--on);opacity:1}
+.gn-note .dot{fill:var(--on)}
+.gn-note text{fill:var(--on)}
+.gn-grade .dot{fill:var(--c1);stroke:var(--on);stroke-width:1.5}
+.gn-grade .gv{fill:var(--on)}
+.gn-task .dot{fill:var(--c1);stroke:var(--onv);stroke-width:1.3}
+.gn-task.done .dot{fill:var(--p);stroke:var(--p)}
+.gn-task.done text{opacity:.45}
+.gn-ev .dot,.gn-item .dot{fill:var(--p);opacity:.75}
+.gn-link .dot{fill:none;stroke:var(--ol);stroke-width:1.3}
+.gn-more .dot{fill:var(--ol)}
+.gn.far{opacity:.6}
+/* lejos solo se leen áreas, apuntes y evaluaciones; al acercar salen todos los nombres */
+.gmap:not(.zin) .gn.sm text{opacity:0}
+.gmap:not(.zin) .gn.sm:hover text,.gmap:not(.zin) .gn.sm:focus-visible text{opacity:.9}
+/* al pasar por un punto se ve con qué se conecta y lo demás se apaga */
+.gmap.hl .gn{opacity:.18}
+.gmap.hl .gn.on,.gmap.hl .gn.nb{opacity:1}
+.gmap.hl .gn.on text,.gmap.hl .gn.nb text{opacity:1}
+.gmap.hl .gm-e line{opacity:.08}
+.gmap.hl .gm-e line.on{opacity:.9;stroke:var(--p)}
+.gn.on .dot{fill:var(--p)}
+.gn-grade.on .dot,.gn-task.on .dot,.gn-link.on .dot{stroke:var(--p)}
+.gn:focus-visible .hit{stroke:var(--p);stroke-width:2}
+.gm-tools{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;border-radius:14px;background:var(--s);box-shadow:0 0 0 1px var(--line);overflow:hidden;z-index:1}
+.gm-tools button{width:36px;height:36px;display:grid;place-items:center;color:var(--onv);background:none;border:0;cursor:pointer}
+.gm-tools button+button{border-top:1px solid var(--line)}
+.gm-tools button:hover{background:var(--c1);color:var(--on)}
+.mp-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:12px;color:var(--onv);font-size:12.5px}
+.mp-key span{display:inline-flex;align-items:center;gap:7px}
+.mp-key i{width:9px;height:9px;display:inline-block;box-sizing:border-box;border-radius:50%}
+.k-area{background:var(--p);width:11px!important;height:11px!important}.k-note{background:var(--on)}.k-grade{border:1.5px solid var(--on)}.k-task{border:1.3px solid var(--onv)}.k-ev{background:var(--p);opacity:.75}.k-link{border:1.3px solid var(--ol)}
+.mp-hint{flex-basis:100%;color:var(--ol)}
+@media (prefers-reduced-motion:reduce){.gn,.gn text,.gm-e line{transition:none}}
+/* añadir dentro de cada pestaña */
+.ar-addrow{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 16px;margin:0 0 14px;border-radius:16px;border:1.5px dashed var(--olv);background:none;color:var(--onv);font:inherit;font-size:14.5px;cursor:pointer;text-align:left}
+.ar-addrow:hover{background:var(--c1);color:var(--on);border-color:var(--ol)}
+.gr-list+.ar-addrow{margin-top:14px}
+/* clases y eventos agrupados */
+.ev-gs{display:grid;gap:8px}
+.ev-g{display:flex;align-items:center;gap:14px;width:100%;padding:12px 16px;border-radius:16px;border:0;background:var(--c1);font:inherit;color:var(--on);text-align:left;cursor:pointer}
+.ev-g:hover{background:var(--c2,var(--c1));filter:brightness(.98)}
+.ev-n{flex:none;min-width:34px;height:34px;padding:0 8px;box-sizing:border-box;display:grid;place-items:center;border-radius:11px;background:var(--s);color:var(--p);font-weight:600;font-size:14px}
+.ev-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ev-t b{font-weight:500;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-t small{color:var(--onv);font-size:13px}
+.ar-none{color:var(--onv);margin:6px 2px 0}
+.ev-go{margin-left:auto;color:var(--ol);display:grid}
+@container (max-width:899px){.host .ar-bar2{flex-direction:row;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.host .ar-bar2 .ar-tabs{flex:1;min-width:0}.host .ar-bar2 .ar-acts{padding-bottom:4px}.ar-acts .icb{width:38px;height:38px}}

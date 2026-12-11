@@ -339,7 +339,7 @@ function createApp(host,opts={}){
  const aDot=a=>`<span class="ar-dot" style="background:${a.r&&S.roles.some(r=>r.id===a.r)?RV(a.r):'var(--ol)'}"></span>`;
  function areas(){const A=S.areas||[],cur=A.find(z=>z.id===ui.area);if(cur)return areaPage(cur);
   const vw=A.length&&ui.arAll==='mapa'?'mapa':'lista',sw=A.length?`<div class="chips ntabs ar-tabs" role="tablist">${[['lista','Todas'],['mapa','Mapa general']].map(([k,l])=>`<button class="chip ${vw===k?'on':''}" data-act="arall" data-v="${k}" role="tab" aria-selected="${vw===k}">${l}</button>`).join('')}</div>`:'';
-  if(vw==='mapa')return `${header('Áreas','Todo lo que tienes y cómo se conecta')}${sw}${mapSvg(A,null,'Mapa general de tus áreas')}`;
+  if(vw==='mapa')return `${header('Áreas','Todo lo que tienes y cómo se conecta')}${sw}${mapBox('*','Mapa general de tus áreas')}`;
   return `${header('Áreas','Proyectos, metas y temas, cada uno con lo suyo')}${sw}
   <div class="ar-grid">${A.map(a=>{const st=areaStats(a);return `<button class="ar-card" data-act="area" data-v="${a.id}"><span class="ar-h">${aDot(a)}<b>${esc(a.n)}</b></span><small>${st.xs.length} elemento${st.xs.length===1?'':'s'}${st.ts.length?`, ${st.done} de ${st.ts.length} tareas hechas`:''}</small><span class="ar-bar"><i style="width:${st.pct}%"></i></span><span class="ar-next">${st.next?`${esc(st.next.t)}, ${dayName(st.next.day).toLowerCase()}${st.next.s!=null?' a las '+fmt(st.next.s):''}`:'Nada pendiente'}</span></button>`}).join('')}</div>
   <div class="ar-new"><div class="sec-h"><h2>${A.length?'Nueva área':'Crea tu primera área'}</h2></div><div class="inrow"><input data-newarea placeholder="Matemáticas, Mudanza, Mi web…" autocomplete="off" aria-label="Nombre del área nueva"><button data-act="addarea">Crear</button></div><p class="hint">Todo lo que lleve ese nombre o sus palabras clave entra solo, también lo que ya tenías.</p></div>`}
@@ -349,15 +349,20 @@ function createApp(host,opts={}){
  const wl=b=>[...String(b||'').matchAll(/\[\[([^\]]+)\]\]/g)].map(m=>m[1].trim()).filter(Boolean);
  function areaPage(a){const st=areaStats(a),tab=ui.arTab||'tareas',NT=a.notes||[],G=a.grades||[];
   const tabs=[['tareas','Tareas',st.xs.filter(x=>!x.done).length],['apuntes','Apuntes',NT.length],['mapa','Mapa',0],['notas','Notas',G.length]];
-  const main={tareas:['areaadd','Tarea'],apuntes:['anote','Apunte'],mapa:['anote','Apunte'],notas:['gradd','Evaluación']}[tab];
+  const add={tareas:['areaadd','Añadir tarea'],apuntes:NT.length&&['anote','Añadir apunte'],notas:G.length&&['gradd','Añadir evaluación']}[tab],addRow=add?`<button class="ar-addrow" data-act="${add[0]}" data-v="${a.id}">${ic('plus',18)}${add[1]}</button>`:'';
   return `${header(esc(a.n),`${st.xs.length} elemento${st.xs.length===1?'':'s'}${a.r&&S.roles.some(r=>r.id===a.r)?', '+esc(roleOf(a.r).n):''}`,`<button class="icb" data-act="area" data-v="" aria-label="Volver a Áreas" title="Volver a Áreas">${ic('cl')}</button>`)}
   <div class="ar-bar2"><div class="chips ntabs ar-tabs" role="tablist">${tabs.map(([k,l,n])=>`<button class="chip ${tab===k?'on':''}" data-act="artab" data-v="${k}" role="tab" aria-selected="${tab===k}">${l}${n?`<small>${n}</small>`:''}</button>`).join('')}</div>
-  <div class="ar-acts"><button class="filled" data-act="${main[0]}" data-v="${a.id}">${ic('plus',18)}${main[1]}</button><button class="icb" data-act="settings" data-to="area:${a.id}" aria-label="Editar área" title="Editar área">${ic('edit',18)}</button></div></div>
-  <div class="ar-body">${tab==='apuntes'?notesView(a):tab==='mapa'?mapView(a):tab==='notas'?gradesView(a):tasksView(a,st)}</div>`}
- function tasksView(a,st){const open=st.xs.filter(x=>!x.done),late=open.filter(x=>x.ty==='task'&&x.day<TK).sort(byWhen),up=open.filter(x=>x.day>=TK).sort(byWhen).slice(0,24),done=st.ts.filter(x=>x.done).sort(byWhen).reverse(),days=[...new Set(up.map(x=>x.day))];
+  <div class="ar-acts"><button class="icb" data-act="settings" data-to="area:${a.id}" aria-label="Editar área" title="Editar área">${ic('edit',18)}</button></div></div>
+  <div class="ar-body">${tab==='notas'?'':addRow}${tab==='apuntes'?notesView(a):tab==='mapa'?mapView(a):tab==='notas'?gradesView(a)+addRow:tasksView(a,st)}</div>`}
+ function tasksView(a,st){const open=st.xs.filter(x=>!x.done),tk=open.filter(x=>x.ty==='task'),late=tk.filter(x=>x.day<TK).sort(byWhen),up=tk.filter(x=>x.day>=TK).sort(byWhen).slice(0,24),days=[...new Set(up.map(x=>x.day))],done=st.ts.filter(x=>x.done).sort(byWhen).reverse();
+  // las clases y eventos que se repiten salen una sola vez, con la próxima fecha y cuántas quedan
+  const G=new Map();open.filter(x=>x.ty!=='task'&&x.day>=TK).sort(byWhen).forEach(x=>{const k=norm(x.t).replace(/[’']/g,'i');if(!G.has(k))G.set(k,[]);G.get(k).push(x)});
+  const when=x=>dayName(x.day).toLowerCase().replace(/^(hoy|mañana|ayer)$/,'$1')+(x.s!=null?' a las '+fmt(x.s):'');
   return `${st.ts.length?`<div class="ar-prog"><span class="ar-bar"><i style="width:${st.pct}%"></i></span><small>${st.done} de ${st.ts.length} tareas hechas</small></div>`:''}
   ${late.length?`<div class="sec-h"><h2>Atrasadas</h2></div><div class="list">${late.map(x=>taskRow(x,true)).join('')}</div>`:''}
-  ${days.length?days.map(k=>`<div class="sec-h"><h2>${dayName(k)}</h2></div><div class="list">${up.filter(x=>x.day===k).map(row).join('')}</div>`).join(''):`<div class="list">${empty(`Nada pendiente. Añade una tarea o escribe "${esc(a.n)}" en un evento.`)}</div>`}
+  ${days.map(k=>`<div class="sec-h"><h2>${dayName(k)}</h2></div><div class="list">${up.filter(x=>x.day===k).map(row).join('')}</div>`).join('')}
+  ${G.size?`<div class="sec-h"><h2>Clases y eventos</h2></div><div class="ev-gs">${[...G.values()].map(g=>{const x=g[0];return `<button class="ev-g" data-act="menu" data-id="${x.id}"><span class="ev-n" title="${g.length>1?g.length+" pendientes":""}">${g.length>1?g.length:ic("event",17)}</span><span class="ev-t"><b>${esc(x.t)}</b><small>Próxima ${when(x)}</small></span><span class="ev-go">${ic('cr',18)}</span></button>`}).join('')}</div>`:''}
+  ${!late.length&&!days.length&&!G.size?`<p class="ar-none">Nada pendiente. Lo que lleve "${esc(a.n)}" en el título aparecerá aquí solo.</p>`:''}
   ${done.length?`<button class="txtb ar-donet" data-act="ardone">${ui.arDone?'Ocultar':'Ver'} ${done.length} hecha${done.length===1?'':'s'}</button>${ui.arDone?`<div class="list">${done.slice(0,30).map(x=>taskRow(x,true)).join('')}</div>`:''}`:''}
   <p class="ar-kw">Entra lo que lleve ${areaWords(a).map(w=>`<span>${esc(w)}</span>`).join(' ')}</p>`}
  // apuntes: título, texto y, aparte, tareas con casilla, enlaces y conexiones reales (nada de sintaxis que escribir)
@@ -411,8 +416,9 @@ function createApp(host,opts={}){
     n.links.slice(0,3).forEach(l=>E.push([id,add({id:'u:'+l.id,k:'link',l:hostOf(l.u),u:l.u,r:5}),'c']));
     [...n.conn,...wl(n.b).map(w=>key.get(norm(w))).filter(Boolean)].forEach(c=>{if(c===aid||c===id)return;if(!ix.has(c)){const r=connOf(c);if(!r)return;if(r.n)noteNode(r.a,r.n);else areaNode(r.a)}if(!E.some(([p,q])=>(p===id&&q===c)||(p===c&&q===id)))E.push([id,c,'l'])})});
    (a.grades||[]).forEach(g=>{const id=add({id:'g:'+g.id,k:'grade',l:g.n||'Evaluación',v:num(g.g),w:num(g.w),aid:a.id,r:13});E.push([aid,id,'h']);tasks(id,g.items||[],{a:a.id,g:g.id},5)});
-   const xs=areaItems(a).filter(x=>!x.done).sort(byWhen),pick=[...xs.filter(x=>x.day>=TK),...xs.filter(x=>x.day<TK)].slice(0,focus?6:3);
-   pick.forEach(x=>E.push([aid,add({id:'x:'+x.id,k:x.ty==='task'?'item':'ev',l:x.t,xid:x.id,r:5}),'c']))});
+   const xs=areaItems(a).filter(x=>!x.done).sort(byWhen);
+   const grp=new Map();[...xs.filter(x=>x.day>=TK),...xs.filter(x=>x.day<TK)].forEach(x=>{const k=x.ty+norm(x.t).replace(/[’']/g,'i');if(grp.has(k))grp.get(k).c++;else grp.set(k,{x,c:1})});
+   [...grp.values()].slice(0,focus?6:3).forEach(({x,c})=>E.push([aid,add({id:'x:'+x.id,k:x.ty==='task'?'item':'ev',l:x.t,c,xid:x.id,r:5}),'c']))});
   if(focus)all.filter(o=>!list.includes(o)).forEach(o=>(o.notes||[]).forEach(n0=>{const n=normNote(n0),here=[...n.conn,...wl(n.b).map(w=>key.get(norm(w)))].filter(c=>c&&ix.has(c));if(here.length){const id=noteNode(o,n);here.forEach(c=>E.push([id,c,'l']))}}));
   return{N,E}}
  const SMALL=new Set(['task','item','ev','link','more']);
@@ -428,7 +434,7 @@ function createApp(host,opts={}){
    E.forEach(([p,q,t])=>{const i=ix.get(p),j=ix.get(q);if(i==null||j==null)return;const dx=N[j].x-N[i].x,dy=N[j].y-N[i].y,d=Math.hypot(dx,dy)||1,L0=t==='c'?len.c:t==='l'?len.l:len.h,k=(d-L0)*(t==='l'?.02:.07);f[i][0]+=dx/d*k;f[i][1]+=dy/d*k;f[j][0]-=dx/d*k;f[j][1]-=dy/d*k});
    N.forEach((z,i)=>{if(z===P0)return;const c=v=>Math.max(-m,Math.min(m,v));const g=SMALL.has(z.k)?.35:1;z.x+=c(f[i][0]-z.x*.006*g);z.y+=c(f[i][1]-z.y*.009*g)})}
   // al final, ningún nombre encima de otro: se separan las cajas (punto + texto) que se pisan
-  const box=z=>{const w=(z.lb||z.l).length*7.4;return SMALL.has(z.k)?[z.x-z.r-3,z.x+z.r+10+w,z.y-11,z.y+11]:[z.x-Math.max(z.r,w/2)-4,z.x+Math.max(z.r,w/2)+4,z.y-z.r-4,z.y+z.r+(z.k==='area'?24:21)]};
+  const box=z=>{const w=(z.lb||z.l).length*(z.k==='area'?7.4:6.4);return[z.x-Math.max(z.r,w/2)-5,z.x+Math.max(z.r,w/2)+5,z.y-z.r-4,z.y+z.r+(z.k==='area'?22:18)]};
   for(let it=0;it<200;it++){let moved=false;
    for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++){const A=N[i],B=N[j],a=box(A),b=box(B),ox=Math.min(a[1],b[1])-Math.max(a[0],b[0]),oy=Math.min(a[3],b[3])-Math.max(a[2],b[2]);if(ox<=0||oy<=0)continue;moved=true;
     const wa=A===P0?0:B===P0?1:.5,wb=1-wa;
@@ -436,21 +442,49 @@ function createApp(host,opts={}){
     else{const s=(a[0]+a[1])/2<=(b[0]+b[1])/2?-1:1,d=ox/2+1;A.x+=s*d*2*wa;B.x-=s*d*2*wb}}
    if(!moved)break}}
  const cut=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
- function mapSvg(list,focus,label){const{N,E}=mapGraph(list,focus);N.forEach(z=>{z.lb=cut(z.k==='grade'&&z.w!=null?`${z.l} (${n1(z.w)} %)`:z.l,SMALL.has(z.k)?30:24)});layout(N,E,focus?'a:'+focus:null);const ix=new Map(N.map((z,i)=>[z.id,i]));
-  // encuadre: el dibujo se ajusta a lo que hay, con la proporción de la pantalla
-  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;N.forEach(z=>{const w=z.lb.length*7.4,l=SMALL.has(z.k)?z.x-z.r:z.x-Math.max(z.r,w/2),r=SMALL.has(z.k)?z.x+z.r+8+w:z.x+Math.max(z.r,w/2);x0=Math.min(x0,l);x1=Math.max(x1,r);y0=Math.min(y0,z.y-z.r);y1=Math.max(y1,z.y+z.r+(SMALL.has(z.k)?4:22))});
-  const nar=!desk(),R=1.45,pad=26;let vw=Math.max(nar?330:620,x1-x0+pad*2),vh=Math.max(nar?300:340,y1-y0+pad*2);if(!nar){if(vw/vh>R)vh=vw/R;else vw=vh*R}const vx=(x0+x1)/2-vw/2,vy=(y0+y1)/2-vh/2;
-  const shape=z=>z.k==='area'?`<path d="${COOKIE}" transform="translate(${-z.r} ${-z.r}) scale(${z.r/50})" style="fill:${z.col}"/>`:z.k==='note'?`<circle r="${z.r}"/>`:z.k==='grade'?`<circle r="${z.r}"/><text class="gv" y="4.5">${z.v==null?'–':n1(z.v)}</text>`:z.k==='task'||z.k==='item'?`<rect x="-6" y="-6" width="12" height="12" rx="3.5"/>${z.done?'<path class="ck" d="M-3 0l2 2.2L3.2-2.4"/>':''}`:z.k==='ev'?`<rect x="-4.5" y="-4.5" width="9" height="9" rx="1.5" transform="rotate(45)"/>`:z.k==='link'?`<circle r="${z.r}"/>`:'';
-  const ctxa=c=>`data-a="${c.a}"${c.n?` data-n="${c.n}"`:''}${c.g?` data-g="${c.g}"`:''} data-t="${c.t}"`;
-  const act=z=>z.k==='note'?`data-act="anote" data-v="${z.aid}" data-n="${z.nid}"`:z.k==='area'?(z.aid===focus?'':`data-act="area" data-v="${z.aid}"`):z.k==='grade'?`data-act="mgo" data-v="${z.aid}" data-tab="notas"`:z.k==='task'?`data-act="tkt" ${ctxa(z.ctx)}`:z.k==='link'?`data-act="nlink" data-u="${esc(z.u)}"`:z.k==='item'||z.k==='ev'?`data-act="menu" data-id="${z.xid}"`:'';
-  const tip=z=>({note:'Apunte',task:z.done?'Tarea hecha':'Tarea por hacer',item:'Tarea',link:'Enlace',ev:'Evento',area:'Área',grade:`Evaluación, nota ${z.v==null?'sin poner':n1(z.v)}`,more:''})[z.k]+': '+z.l;
-  // en el móvil el mapa va a tamaño legible y se desliza de lado si no cabe
-  return `<div class="ar-map${nar?' mscroll':''}"><svg viewBox="${vx.toFixed(0)} ${vy.toFixed(0)} ${vw.toFixed(0)} ${vh.toFixed(0)}"${nar?` style="width:max(100%,${Math.round(vw*.82)}px)"`:''} role="group" aria-label="${esc(label)}">${E.map(([p,q,t])=>{const A=N[ix.get(p)],B=N[ix.get(q)];return A&&B?`<line x1="${A.x.toFixed(1)}" y1="${A.y.toFixed(1)}" x2="${B.x.toFixed(1)}" y2="${B.y.toFixed(1)}" class="e-${t}"/>`:''}).join('')}
-  ${N.map(z=>{const a=act(z),sm=SMALL.has(z.k);return `<g class="mn mn-${z.k}${z.done?' done':''}${z.far?' far':''}" transform="translate(${z.x.toFixed(1)} ${z.y.toFixed(1)})" ${a}${a?` tabindex="0" role="${z.k==='task'?'checkbox':'button'}"${z.k==='task'?` aria-checked="${z.done}"`:''}`:''} aria-label="${esc(tip(z))}">${shape(z)}<circle class="hit" r="${Math.max(15,z.r+6)}"/><text ${sm?`x="${z.k==='more'?0:z.r+7}" y="4.5" class="mlb"`:`y="${z.r+(z.k==='area'?21:17)}"`}>${esc(z.lb)}</text></g>`}).join('')}</svg></div>
-  <div class="mp-key"><span><i class="k-note"></i>Apunte</span><span><i class="k-grade"></i>Evaluación</span><span><i class="k-task"></i>Tarea</span><span><i class="k-ev"></i>Evento</span><span><i class="k-link"></i>Enlace</span><span class="mp-hint">${desk()?'Pulsa un punto para abrirlo. Las casillas se marcan desde aquí.':'Desliza para ver más. Toca un punto para abrirlo o marcar la tarea.'}</span></div>`}
- function mapView(a){if(!(a.notes||[]).length&&!(a.grades||[]).length&&!areaItems(a).some(x=>!x.done))return `<div class="ar-empty"><b>El mapa sale de lo que tienes</b><p>Aquí aparecen conectados tus apuntes con sus tareas y enlaces, las evaluaciones con su nota y lo pendiente del área.</p><button class="tonal" data-act="anote" data-v="${a.id}">${ic('plus',18)}Primer apunte</button></div>`;
-  return mapSvg([a],a.id,'Mapa de '+a.n)}
- // notas: cada evaluación con su peso en %, sobre 10
+ // ---------- mapa interactivo (como el grafo de Obsidian): puntos pequeños, líneas finas, se mueve, se acerca y resalta conexiones ----------
+ const GR={area:11,note:6,grade:7,task:3.5,item:4.5,ev:4.5,link:3.5};
+ const gAct=(z,focus)=>z.k==='note'?`data-act="anote" data-v="${z.aid}" data-n="${z.nid}"`:z.k==='area'?(z.aid===focus?'':`data-act="area" data-v="${z.aid}"`):z.k==='grade'?`data-act="mgo" data-v="${z.aid}" data-tab="notas"`:z.k==='task'?`data-act="tkt" data-a="${z.ctx.a}"${z.ctx.n?` data-n="${z.ctx.n}"`:''}${z.ctx.g?` data-g="${z.ctx.g}"`:''} data-t="${z.ctx.t}"`:z.k==='link'?`data-act="nlink" data-u="${esc(z.u)}"`:z.k==='item'||z.k==='ev'?`data-act="menu" data-id="${z.xid}"`:'';
+ const gTip=z=>({note:'Apunte',task:z.done?'Tarea hecha':'Tarea por hacer',item:'Tarea',link:'Enlace',ev:'Clase o evento',area:'Área',grade:'Evaluación',more:'Más tareas'})[z.k]+': '+z.lb+(z.c>1?', '+z.c+' veces':'');
+ const GZ={in:'<path d="M12 6v12M6 12h12"/>',out:'<path d="M6 12h12"/>',fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'};
+ function mapBox(key,label){return `<div class="gmap" data-gmap="${key}" role="group" aria-label="${esc(label)}"><div class="gm-tools">${[['in','Acercar'],['out','Alejar'],['fit','Ver todo']].map(([k,l])=>`<button data-gz="${k}" aria-label="${l}" title="${l}"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">${GZ[k]}</svg></button>`).join('')}</div></div>
+  <div class="mp-key"><span><i class="k-area"></i>Área</span><span><i class="k-note"></i>Apunte</span><span><i class="k-grade"></i>Evaluación</span><span><i class="k-task"></i>Tarea</span><span><i class="k-ev"></i>Clase o evento</span><span><i class="k-link"></i>Enlace</span><span class="mp-hint">${desk()?'Arrastra para moverte, usa la rueda para acercar y pasa el ratón por un punto para ver con qué se conecta.':'Arrastra para moverte, pellizca para acercar y toca un punto para abrirlo.'}</span></div>`}
+ function mountGraph(box){if(box._m)return;box._m=1;const key=box.dataset.gmap,A=S.areas||[],list=key==='*'?A:A.filter(z=>z.id===key),focus=key==='*'?null:key;if(!list.length)return;
+  const{N,E}=mapGraph(list,focus);if(!N.length)return;const ix=new Map(N.map((z,i)=>[z.id,i])),nb=N.map(()=>new Set());E.forEach(([p,q])=>{const i=ix.get(p),j=ix.get(q);if(i!=null&&j!=null){nb[i].add(j);nb[j].add(i)}});
+  N.forEach((z,i)=>{z.r=(GR[z.k]||4)+(z.k==='note'?Math.min(3,nb[i].size*.4):0)+(z.k==='area'&&z.aid===focus?3:0);z.lb=cut(z.k==='grade'?`${z.l}: ${z.v==null?'sin nota':n1(z.v)}`:z.l,32)});
+  layout(N,E,focus?'a:'+focus:null);ui.gpos=ui.gpos||{};const SP=ui.gpos[key]||(ui.gpos[key]={});N.forEach(z=>{if(SP[z.id]){z.x=SP[z.id][0];z.y=SP[z.id][1]}});
+  box.insertAdjacentHTML('afterbegin',`<svg class="gm-svg"><g class="gm-vp"><g class="gm-e">${E.map(([,,t])=>`<line class="e-${t}"/>`).join('')}</g><g class="gm-n">${N.map((z,i)=>{const a=gAct(z,focus);return `<g class="gn gn-${z.k}${z.done?' done':''}${z.far?' far':''}${SMALL.has(z.k)?' sm':''}" data-i="${i}" ${a}${a?` tabindex="0" role="${z.k==='task'?'checkbox':'button'}"`:''}${z.k==='task'?` aria-checked="${!!z.done}"`:''} aria-label="${esc(gTip(z))}"><circle class="hit" r="${Math.max(13,z.r+8)}"/>${z.k==='area'?`<path class="dot" d="${COOKIE}" transform="translate(${-z.r} ${-z.r}) scale(${z.r/50})" style="fill:${z.col}"/>`:`<circle class="dot" r="${z.r}"/>`}${z.k==='grade'&&z.v!=null?`<circle class="gv" r="${z.r-3}"/>`:''}<text y="${z.r+(z.k==='area'?15:12)}">${esc(z.lb)}</text></g>`}).join('')}</g></g></svg>`);
+  const svg=box.querySelector('svg'),vp=svg.querySelector('.gm-vp'),lines=[...svg.querySelectorAll('.gm-e line')],gs=[...svg.querySelectorAll('.gn')],P=N.map(z=>[z.x,z.y]);
+  const draw=()=>{gs.forEach((g,i)=>g.setAttribute('transform',`translate(${P[i][0].toFixed(1)} ${P[i][1].toFixed(1)})`));E.forEach(([p,q],k)=>{const a=P[ix.get(p)],b=P[ix.get(q)];if(!a||!b)return;const l=lines[k];l.setAttribute('x1',a[0].toFixed(1));l.setAttribute('y1',a[1].toFixed(1));l.setAttribute('x2',b[0].toFixed(1));l.setAttribute('y2',b[1].toFixed(1))})};
+  const W=box.clientWidth,H=box.clientHeight;
+  // nunca se acerca más de tamaño real: con pocas cosas el mapa queda tranquilo en el centro, no gigante
+  const fit=()=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;P.forEach(([x,y],i)=>{const w=SMALL.has(N[i].k)?20:N[i].lb.length*3.6;x0=Math.min(x0,x-w);x1=Math.max(x1,x+w);y0=Math.min(y0,y-N[i].r-6);y1=Math.max(y1,y+N[i].r+20)});const k=Math.max(W<520?.85:.3,Math.min(1,(W-64)/(x1-x0),(H-64)/(y1-y0)));return{k,x:W/2-(x0+x1)/2*k,y:H/2-(y0+y1)/2*k}};
+  ui.gview=ui.gview||{};let V=ui.gview[key]||fit();
+  const apply=()=>{vp.setAttribute('transform',`translate(${V.x.toFixed(1)} ${V.y.toFixed(1)}) scale(${V.k.toFixed(3)})`);box.classList.toggle('zin',V.k>=1.35);ui.gview[key]=V};
+  const zoomAt=(f,cx,cy)=>{const k=Math.max(.3,Math.min(3,V.k*f));V={k,x:cx-(cx-V.x)*k/V.k,y:cy-(cy-V.y)*k/V.k};apply()};
+  apply();draw();
+  // al abrirlo por primera vez los puntos salen del centro y se colocan (un solo movimiento, no se repite)
+  ui.gseen=ui.gseen||{};if(!ui.gseen[key]&&!matchMedia('(prefers-reduced-motion: reduce)').matches){ui.gseen[key]=1;const F=P.map(p=>[...p]),c=focus?[0,0]:[F.reduce((s,p)=>s+p[0],0)/F.length,F.reduce((s,p)=>s+p[1],0)/F.length],t0=performance.now();
+   const step=t=>{const u=Math.min(1,(t-t0)/850),e=1-Math.pow(1-u,3);P.forEach((p,i)=>{p[0]=c[0]+(F[i][0]-c[0])*(.08+.92*e);p[1]=c[1]+(F[i][1]-c[1])*(.08+.92*e)});draw();if(u<1&&box.isConnected)requestAnimationFrame(step)};requestAnimationFrame(step)}
+  // resaltar: al pasar por un punto se apaga lo demás y se ve con qué se conecta
+  const hiOn=i=>{box.classList.add('hl');gs[i].classList.add('on');nb[i].forEach(j=>gs[j].classList.add('nb'));E.forEach(([p,q],k)=>{if(ix.get(p)===i||ix.get(q)===i)lines[k].classList.add('on')})},hiOff=()=>{box.classList.remove('hl');box.querySelectorAll('.on,.nb').forEach(x=>x.classList.remove('on','nb'))};
+  gs.forEach((g,i)=>{g.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'&&!drag)hiOn(i)});g.addEventListener('pointerleave',()=>{if(!drag)hiOff()});g.addEventListener('focus',()=>hiOn(i));g.addEventListener('blur',hiOff);
+   g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.dispatchEvent(new MouseEvent('click',{bubbles:true}))}})});
+  // mover el mapa, arrastrar puntos, rueda y pellizco
+  const pts=new Map(),loc=e=>{const r=svg.getBoundingClientRect(),z=r.width/svg.clientWidth||1;return[(e.clientX-r.left)/z,(e.clientY-r.top)/z]};let drag=null,moved=false,pinch=null;
+  svg.addEventListener('pointerdown',e=>{if(e.button)return;const p=loc(e);pts.set(e.pointerId,p);moved=false;
+   if(pts.size===2){const[a,b]=[...pts.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,k:V.k};drag=null;return}
+   const g=e.target.closest('.gn'),i=g?+g.dataset.i:-1;drag=g?{i,x:p[0],y:p[1],ox:P[i][0],oy:P[i][1],id:e.pointerId}:{pan:1,x:p[0],y:p[1],vx:V.x,vy:V.y,id:e.pointerId}});
+  svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const p=loc(e);pts.set(e.pointerId,p);
+   if(pinch&&pts.size===2){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomAt(pinch.k*d/pinch.d/V.k,(a[0]+b[0])/2,(a[1]+b[1])/2);moved=true;return}
+   if(!drag)return;const dx=p[0]-drag.x,dy=p[1]-drag.y;if(!moved){if(Math.hypot(dx,dy)<5)return;moved=true;box.classList.add('grabbing');try{svg.setPointerCapture(drag.id)}catch{}}
+   if(drag.pan){V={k:V.k,x:drag.vx+dx,y:drag.vy+dy};apply()}else{P[drag.i]=[drag.ox+dx/V.k,drag.oy+dy/V.k];SP[N[drag.i].id]=P[drag.i];draw()}});
+  const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!pts.size){drag=null;box.classList.remove('grabbing')}};svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+  box.addEventListener('click',e=>{if(moved){e.stopPropagation();e.preventDefault();moved=false}},true);
+  svg.addEventListener('wheel',e=>{e.preventDefault();const p=loc(e);zoomAt(Math.exp(-e.deltaY*.0015),p[0],p[1])},{passive:false});
+  box.querySelectorAll('[data-gz]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const v=b.dataset.gz;if(v==='fit'){V=fit();apply()}else zoomAt(v==='in'?1.3:1/1.3,W/2,H/2)}))}
+ function mapView(a){if(!(a.notes||[]).length&&!(a.grades||[]).length&&!areaItems(a).some(x=>!x.done))return `<div class="ar-empty"><b>El mapa sale de lo que tienes</b><p>Aquí aparecen conectados tus apuntes con sus tareas y enlaces, las evaluaciones con su nota y las clases o tareas del área.</p><button class="tonal" data-act="anote" data-v="${a.id}">${ic('plus',18)}Primer apunte</button></div>`;
+  return mapBox(a.id,'Mapa de '+a.n)}
  function gradeSum(a){const G=a.grades||[],W=G.reduce((s,g)=>s+(num(g.w)||0),0),dn=G.filter(g=>num(g.g)!=null&&num(g.w)),wd=dn.reduce((s,g)=>s+num(g.w),0),pts=dn.reduce((s,g)=>s+num(g.g)*num(g.w)/100,0),left=Math.max(0,100-wd),need=left?(5-pts)/(left/100):null;
   const msg=!dn.length?'Pon la nota de lo que ya esté corregido y verás cómo vas.':pts>=5?'Ya tienes el aprobado asegurado.':left<=0?'Esta es tu nota final.':need>10?`Con lo que queda ya no llega al 5: haría falta un ${n1(need)}.`:`Para aprobar necesitas un ${n1(Math.max(0,need))} de media en lo que falta (${n1(left)} %).`;
   return `<div class="gr-sum" data-grsum><div class="gr-big"><b>${n1(pts)}</b><span>de 10 conseguidos</span></div><div class="gr-tx">${dn.length?`<p>Media en lo corregido: <b>${n1(wd?pts/wd*100:0)}</b></p>`:''}<p>${msg}</p>${W&&Math.round(W)!==100?`<p class="gr-warn">Los pesos suman ${n1(W)} %, deberían sumar 100 %.</p>`:''}</div></div>`}
@@ -531,7 +565,7 @@ function createApp(host,opts={}){
   if(oldNav){const nn=app.querySelector('.bnav');nn.replaceWith(oldNav);oldNav.offsetWidth;oldNav.querySelectorAll('.ni').forEach(b=>b.classList.toggle('on',b.dataset.v===ui.view))}
   // roles y calendarios no sirven en Noticias: se pliegan con transición
   const rf=app.querySelector('.rfold'),tf=app.querySelector('.tfold');if(rf&&tf){const f=ui.view==='news';[rf,tf].forEach(z=>[...z.firstElementChild.children].forEach((c,i)=>c.style.setProperty('--i',Math.min(i,10))));if(f!==ui.fold0){rf.offsetWidth;rf.classList.toggle('fold',f);tf.classList.toggle('fold',!f)}rf.inert=f;tf.inert=!f}
-  navInd(app.querySelector('.bnav'));segs(app);app.querySelectorAll('.ar-map.mscroll').forEach(m=>m.scrollLeft=(m.scrollWidth-m.clientWidth)/2);ui.fresh.clear();coach();
+  navInd(app.querySelector('.bnav'));segs(app);app.querySelectorAll('[data-gmap]').forEach(mountGraph);ui.fresh.clear();coach();
  }
  // indicador que se desliza de la opción anterior a la nueva en cualquier selector segmentado
  // barra inferior: la píldora oscura viaja de la pestaña anterior a la nueva mientras esta se ensancha
