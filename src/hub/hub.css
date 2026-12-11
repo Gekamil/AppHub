@@ -1534,3 +1534,9 @@ html .host .next.free{background:none;padding:6px 2px 4px}
 html .host .next.free small{color:var(--onv)}
 html .host .hoystrip .sd.sel{background:var(--p);color:var(--op)}
 .dcol.td{background:color-mix(in srgb,var(--on) 3%,transparent)}
+/* resto de pestañas: el texto informativo no lleva el acento */
+.ncard .why{color:var(--onv)}
+.more{color:var(--on)}
+.det-row.lnk,.det-row.lnk svg{color:var(--on)}
+.addbtn{border:0;background:var(--c2);color:var(--on)}
+.addbtn:hover{background:color-mix(in srgb,var(--on) 10%,var(--c2))}

@@ -284,7 +284,8 @@ function createApp(host,opts={}){
  // franja horizontal de hoy (escritorio): mismo tocar-para-añadir y arrastrar que la vertical
  function dayBand(){const xs=timedOn(TK),end=x=>x.e??x.s+1,h0=Math.max(0,Math.min(7,...xs.map(x=>Math.floor(x.s)))),h1=Math.min(24,Math.max(23,...xs.map(x=>Math.ceil(end(x))))),sp=h1-h0,L=h=>((h-h0)/sp*100).toFixed(3)+'%',H=190;
   let t='';for(let h=h0;h<h1;h++)t+=`<div class="bh" style="left:${L(h)}">${(h-h0)%2?'':`<span>${pad(h)}:00</span>`}</div>`;
-  t+=packWeekTiles(xs).map(({x,col,cols:n},i)=>`<div class="tile ${x.ty==='task'?'task':''} ${x.done?'done':''} ${end(x)<=NOW_H?'past':''}" data-act="menu" data-drag="tile" data-id="${x.id}" title="${fmt(x.s)} ${esc(x.t)}" style="${RB(x.r)};left:calc(${L(x.s)} + 2px);width:calc(${((end(x)-x.s)/sp*100).toFixed(3)}% - 4px);right:auto;top:${30+col*H/n}px;height:${H/n-4}px;--i:${i}"><b>${esc(x.t)}</b><small>${fmt(x.s)} a ${fmt(end(x))}</small></div>`).join('');
+  // cada bloque ocupa como mínimo ~8% del ancho para que se lea: se reparte en filas según ese tamaño visible, no solo la hora
+  const minH=sp*.085;t+=packWeekTiles(xs.map(x=>({...x,e:Math.max(end(x),x.s+minH),_o:x}))).map(({x:{_o:x},col,cols:n},i)=>`<div class="tile ${x.ty==='task'?'task':''} ${x.done?'done':''} ${end(x)<=NOW_H?'past':''}" data-act="menu" data-drag="tile" data-id="${x.id}" title="${fmt(x.s)} ${esc(x.t)}" style="${RB(x.r)};left:calc(${L(x.s)} + 2px);width:calc(${((end(x)-x.s)/sp*100).toFixed(3)}% - 4px);right:auto;top:${30+col*H/n}px;height:${H/n-4}px;--i:${i}"><b>${esc(x.t)}</b><small>${fmt(x.s)} a ${fmt(end(x))}</small></div>`).join('');
   if(NOW_H>=h0&&NOW_H<=h1)t+=`<div class="bnow" style="left:${L(NOW_H)}"><span>${fmt(NOW_H)}</span></div>`;
   if(!xs.length)t+=`<div class="tl-empty">Nada con hora hoy. Toca la franja para añadir algo o arrastra una tarea aquí.</div>`;
   return `<div class="dcol band" data-act="slotadd" data-day="${TK}" data-x="1" data-sp="${sp}" data-h0="${h0}" style="height:${H+34}px">${t}</div>`}
@@ -634,11 +635,11 @@ function createApp(host,opts={}){
 
  /* ---------- crear / editar ---------- */
  let form=null;
- const DURS=[['15 min',.25],['30 min',.5],['45 min',.75],['1 h',1],['2 h',2]];
+ const DURS=[['15 min',.25],['30 min',.5],['45 min',.75],['1 h',1],['1 h 30',1.5],['2 h',2]];
  const REP={'':'No se repite',d:'Cada día',w:'Cada semana',m:'Cada mes'};
  const ALR=['No','5 min','10 min','30 min','1 h'];
  const PICK_ICONS=[['book','Estudio'],['laptop','Ordenador'],['flask','Laboratorio'],['users','Reunión'],['user','Persona'],['chat','Charla'],['send','Entrega'],['note','Apuntes'],['gym','Deporte'],['run','Correr'],['food','Comida'],['moon','Descanso'],['heart','Personal'],['pin','Lugar'],['clock','Cita'],['flag','Importante'],['event','Evento'],['task','Tarea']];
- const durL=d=>d<1?Math.round(d*60)+' min':(d%1?String(d).replace('.',','):d)+' h';
+ const durL=d=>{const m=Math.round(d*60);return m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'')};
  function openForm(ty,x,preset){
   const own=S.cals.find(c=>c.ty==='own')||S.cals[0],touched=new Set(x?['day','time','dur','r','cal','imp']:[]);
   if(!x&&preset?.day)touched.add('day');if(!x&&preset?.time!=null)touched.add('time');
@@ -682,7 +683,7 @@ function createApp(host,opts={}){
   layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop qpop';p.setAttribute('role','menu');let h='';
   const opt=(v,label,on,extra='')=>`<button class="${on?'sel':''}" data-act="qset" data-k="${k}" data-v="${v}" role="menuitemradio" aria-checked="${on}">${extra}${label}${on?ic('check',18):''}</button>`;
   if(k==='day'){for(let i=0;i<6;i++){const d=K(addD(TODAY,i));h+=opt(d,dayName(d),form.day===d)}h+=`<label class="pp-in">Otra fecha<input type="date" data-qdate value="${form.day}"></label>`}
-  if(k==='time'){h+=opt('none',form.ty==='task'?'Sin hora':'Todo el día',form.time==null);h+=`<div class="pp-grid">${[8,9,10,11,12,13,16,17,18,19,20,21].map(t=>`<button class="${form.time===t?'sel':''}" data-act="qset" data-k="time" data-v="${t}">${pad(t)}:00</button>`).join('')}</div><label class="pp-in">Otra hora<input type="time" step="900" data-qtime value="${form.time!=null?fmt(form.time):''}"></label><div class="pp-sub">Duración</div><div class="pp-grid c3">${DURS.map(([l,v])=>`<button class="${Math.abs(form.dur-v)<.01?'sel':''}" data-act="qset" data-k="dur" data-v="${v}">${l}</button>`).join('')}</div>`}
+  if(k==='time'){h+=opt('none',form.ty==='task'?'Sin hora':'Todo el día',form.time==null);h+=`<div class="pp-grid">${[8,9,10,11,12,13,16,17,18,19,20,21].map(t=>`<button class="${form.time===t?'sel':''}" data-act="qset" data-k="time" data-v="${t}">${pad(t)}:00</button>`).join('')}</div><label class="pp-in">Otra hora<input type="time" step="900" data-qtime value="${form.time!=null?fmt(form.time):''}"></label><div class="pp-sub">Duración</div><div class="pp-grid c3">${DURS.map(([l,v])=>`<button class="${Math.abs(form.dur-v)<.01?'sel':''}" data-act="qset" data-k="dur" data-v="${v}">${l}</button>`).join('')}</div><label class="pp-in">Otra duración<input type="time" step="300" data-qdur aria-label="Duración en horas y minutos" value="${pad(Math.floor(form.dur))}:${pad(Math.round(form.dur%1*60))}"></label>`}
   if(k==='role'){h=S.roles.map(r=>opt(r.id,esc(r.n),(form.r||'')===r.id,`<span class="rk" style="background:${RV(r.id)}"></span>`)).join('')+`<hr><button data-act="settings" data-to="roles">${ic('tag',20)}Gestionar roles</button>`}
   if(k==='cal'){h=S.cals.map(c=>opt(c.id,esc(c.n),form.cal===c.id,`<span class="rk sq" style="background:${CV(c.id)}"></span>`)).join('')}
   if(k==='alarm')h=ALR.map(a=>opt(a,a==='No'?'Sin aviso':`${a} antes`,form.alarm===a)).join('');
@@ -1185,6 +1186,7 @@ function createApp(host,opts={}){
  host.addEventListener('change',e=>{const t=e.target;
   if(t.matches('[data-cnadd]')&&t.value){const o=tkOwner(t.dataset);if(o&&!o.conn.includes(t.value)){o.conn.push(t.value);afterNote(t)}}
   if(t.matches('[data-qdate]')&&t.value){closeMenu();qset('day',t.value,stack[stack.length-1])}
+  if(t.matches('[data-qdur]')&&t.value){const[h,m]=t.value.split(':').map(Number),d=h+m/60;if(d>0){closeMenu();qset('dur',d,stack[stack.length-1])}}
   if(t.matches('[data-qtime]')&&t.value){closeMenu();const[h,m]=t.value.split(':').map(Number);qset('time',h+m/60,stack[stack.length-1])}
   if(t.matches('[data-calname]')&&t.value.trim()){calOf(t.dataset.calname).n=t.value.trim();commit()}
   if(t.matches('[data-rolename]')&&t.value.trim()){roleOf(t.dataset.rolename).n=t.value.trim();commit()}
