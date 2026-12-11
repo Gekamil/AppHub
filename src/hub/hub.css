@@ -1546,3 +1546,18 @@ html .host .next.free small{color:var(--onv)}
 @container (max-width:899px){.ntabs:not(.ar-tabs){-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:40px}}
 .ntabs .chip.on{box-shadow:inset 0 -2px 0 var(--on)}
 .host .ar-donet{margin-left:-4px}
+/* semana en móvil: tarjetas planas, sin marco; el día elegido ya se ve en la tira de arriba */
+.wlcard,.wlcard.td{border:0;background:var(--c1)}
+.wlcard.sel{box-shadow:none}
+.wlcard.td .wlh-t{color:var(--on)}
+.wlcard .list{background:none}
+.wlat{padding-top:4px}
+/* tira de días del calendario en móvil: igual que la de Hoy, sin cajas */
+@container (max-width:899px){
+.strip .sd{background:none;font-size:12px;color:var(--ol);gap:3px}
+.strip .sd b{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;transition:background .3s var(--out),color .2s}
+.strip .sd.sel{background:none;color:var(--on)}
+.strip .sd.sel b{background:var(--on);color:var(--s)}
+.strip .sd.today:not(.sel) b{color:var(--on);box-shadow:inset 0 0 0 1.5px var(--line)}
+.strip .sd.sel .sd-dots i{background:var(--now)!important;opacity:1}
+}
