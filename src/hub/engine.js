@@ -493,13 +493,15 @@ function createApp(host,opts={}){
   // resaltar: al pasar por un punto se apaga lo demás y se ve con qué se conecta
   const tip=box.querySelector('.gm-tip'),showTip=i=>{tip.innerHTML=gTipHtml(N[i]);tip.hidden=false;const x=P[i][0]*V.k+V.x,y=P[i][1]*V.k+V.y,w=tip.offsetWidth,h=tip.offsetHeight,r=N[i].r*V.k,L=Math.min(Math.max(8,x-w/2),W-w-8);let T=y-r-h-14;if(T<8)T=Math.min(H-h-8,y+r+30);tip.style.transform=`translate(${L.toFixed(0)}px,${T.toFixed(0)}px)`};
   const hiOn=i=>{showTip(i);box.classList.add('hl');gs[i].classList.add('on');nb[i].forEach(j=>gs[j].classList.add('nb'));E.forEach(([p,q],k)=>{if(ix.get(p)===i||ix.get(q)===i)lines[k].classList.add('on')})},hiOff=()=>{tip.hidden=true;box.classList.remove('hl');box.querySelectorAll('.on,.nb').forEach(x=>x.classList.remove('on','nb'))};
-  gs.forEach((g,i)=>{g.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'&&!drag)hiOn(i)});g.addEventListener('pointerleave',()=>{if(!drag)hiOff()});g.addEventListener('focus',()=>hiOn(i));g.addEventListener('blur',hiOff);
+  gs.forEach((g,i)=>{g.addEventListener('focus',()=>hiOn(i));g.addEventListener('blur',hiOff);
    g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.dispatchEvent(new MouseEvent('click',{bubbles:true}))}})});
   // mover el mapa, arrastrar puntos, rueda y pellizco
   const pts=new Map(),loc=e=>{const r=svg.getBoundingClientRect(),z=r.width/svg.clientWidth||1;return[(e.clientX-r.left)/z,(e.clientY-r.top)/z]};let drag=null,moved=false,pinch=null;
   svg.addEventListener('pointerdown',e=>{if(e.button)return;const p=loc(e);pts.set(e.pointerId,p);moved=false;
    if(pts.size===2){const[a,b]=[...pts.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,k:V.k};drag=null;return}
    const g=e.target.closest('.gn'),i=g?+g.dataset.i:-1;drag=g?{i,x:p[0],y:p[1],ox:P[i][0],oy:P[i][1],id:e.pointerId}:{pan:1,x:p[0],y:p[1],vx:V.x,vy:V.y,id:e.pointerId}});
+  let cur=-1;const near=e=>{const p=loc(e),x=(p[0]-V.x)/V.k,y=(p[1]-V.y)/V.k;let b=-1,bd=1e9;P.forEach((q,i)=>{const d=Math.hypot(q[0]-x,q[1]-y)*V.k;if(d<=N[i].r*V.k+5&&d<bd){bd=d;b=i}});return b};
+  svg.addEventListener('pointermove',e=>{if(e.pointerType==='touch'||drag||pts.size)return;const i=near(e);if(i===cur)return;cur=i;hiOff();if(i>=0)hiOn(i)});svg.addEventListener('pointerleave',()=>{cur=-1;if(!drag)hiOff()});
   svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const p=loc(e);pts.set(e.pointerId,p);
    if(pinch&&pts.size===2){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomAt(pinch.k*d/pinch.d/V.k,(a[0]+b[0])/2,(a[1]+b[1])/2);moved=true;return}
    if(!drag)return;const dx=p[0]-drag.x,dy=p[1]-drag.y;if(!moved){if(Math.hypot(dx,dy)<5)return;moved=true;box.classList.add('grabbing');try{svg.setPointerCapture(drag.id)}catch{}}

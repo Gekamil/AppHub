@@ -1350,13 +1350,13 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .gmap{position:relative;height:min(62vh,560px);min-height:360px;border-radius:22px;background:var(--c1);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .gmap.grabbing{cursor:grabbing}
 .gm-svg{display:block;width:100%;height:100%;font-family:inherit}
-.gm-e line{stroke:var(--ol);stroke-width:.9;opacity:.38;vector-effect:non-scaling-stroke;transition:opacity .18s,stroke .18s}
+.gm-e line{stroke:var(--ol);stroke-width:.9;opacity:.38;vector-effect:non-scaling-stroke}
 .gm-e line.e-l{stroke-dasharray:3 4;opacity:.5}
-.gn{outline:none;transition:opacity .18s}
+.gn{outline:none}
 .gn[data-act]{cursor:pointer}
 .gn .hit{fill:transparent}
-.gn .dot{fill:var(--onv);transition:fill .15s}
-.gn text{font-size:12px;fill:var(--onv);text-anchor:middle;pointer-events:none;opacity:.85;paint-order:stroke;stroke:var(--c1);stroke-width:3px;stroke-linejoin:round;transition:opacity .18s}
+.gn .dot{fill:var(--onv)}
+.gn text{font-size:12px;fill:var(--onv);text-anchor:middle;pointer-events:none;opacity:.85;paint-order:stroke;stroke:var(--c1);stroke-width:3px;stroke-linejoin:round}
 .gn.sm text{font-size:11px;opacity:.7}
 .gn-area text{font-size:13.5px;font-weight:600;fill:var(--on);opacity:1}
 .gn-note .dot{fill:var(--on)}
@@ -1372,12 +1372,9 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .gn.far{opacity:.6}
 /* lejos solo se leen áreas, apuntes y evaluaciones; al acercar salen todos los nombres */
 .gmap:not(.zin) .gn.sm text{opacity:0}
-.gmap:not(.zin) .gn.sm:hover text,.gmap:not(.zin) .gn.sm:focus-visible text{opacity:.9}
+.gmap:not(.zin) .gn.sm.on text,.gmap:not(.zin) .gn.sm.nb text,.gmap:not(.zin) .gn.sm:focus-visible text{opacity:.9}
 /* al pasar por un punto se ve con qué se conecta y lo demás se apaga */
-.gmap.hl .gn{opacity:.4}
-.gmap.hl .gn.on,.gmap.hl .gn.nb{opacity:1}
 .gmap.hl .gn.on text,.gmap.hl .gn.nb text{opacity:1}
-.gmap.hl .gm-e line{opacity:.14}
 .gmap.hl .gm-e line.on{opacity:.9;stroke:var(--p)}
 .gn.on .dot{fill:var(--p)}
 .gn-grade.on .dot,.gn-task.on .dot,.gn-link.on .dot{stroke:var(--p)}
@@ -1391,7 +1388,6 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .mp-key i{width:9px;height:9px;display:inline-block;box-sizing:border-box;border-radius:50%}
 .k-area{background:var(--p);width:11px!important;height:11px!important}.k-note{background:var(--on)}.k-grade{border:1.5px solid var(--on)}.k-task{border:1.3px solid var(--onv)}.k-ev{background:var(--p);opacity:.75}.k-link{border:1.3px solid var(--ol)}
 .mp-hint{flex-basis:100%;color:var(--ol)}
-@media (prefers-reduced-motion:reduce){.gn,.gn text,.gm-e line{transition:none}}
 /* añadir dentro de cada pestaña */
 @container (max-width:899px){.host .ar-bar2{flex-direction:row;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.host .ar-bar2 .ar-tabs{flex:1;min-width:0}.host .ar-bar2 .ar-acts{padding-bottom:4px}.ar-acts .icb{width:38px;height:38px}}
 .pop-note{margin:6px 14px 2px;font-size:12.5px;line-height:1.4;color:var(--onv);max-width:240px}
