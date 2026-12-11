@@ -1374,8 +1374,8 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .gmap:not(.zin) .gn.sm text{opacity:0}
 .gmap:not(.zin) .gn.sm.on text,.gmap:not(.zin) .gn.sm.nb text,.gmap:not(.zin) .gn.sm:focus-visible text{opacity:.9}
 /* al pasar por un punto se ve con qué se conecta y lo demás se apaga */
-.gmap.hl .gn.on text,.gmap.hl .gn.nb text{opacity:1}
-.gmap.hl .gm-e line.on{opacity:.9;stroke:var(--p)}
+.gmap.gm-hot .gn.on text,.gmap.gm-hot .gn.nb text{opacity:1}
+.gmap.gm-hot .gm-e line.on{opacity:.9;stroke:var(--p)}
 .gn.on .dot{fill:var(--p)}
 .gn-grade.on .dot,.gn-task.on .dot,.gn-link.on .dot{stroke:var(--p)}
 .gn:focus-visible .hit{stroke:var(--p);stroke-width:2}
@@ -1470,3 +1470,18 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .gr-list+.ar-addrow{margin-top:16px}
 /* apuntes: conexiones en una línea discreta al final */
 .np-cn{margin-top:18px}
+
+/* movimiento: cambiar de sección no desliza toda la pantalla, solo aparece; el calendario se mueve una sola vez y poco */
+@keyframes enter{from{opacity:0}}
+@keyframes enterb{from{opacity:0}}
+.enter,.enter-b{animation-duration:.2s}
+@keyframes goL{from{opacity:0;transform:translateX(18px)}}
+@keyframes goR{from{opacity:0;transform:translateX(-18px)}}
+.calbody.go-l .day-anim,.calbody.go-r .day-anim{animation:none}
+
+/* foco: nunca un reborde negro. Los campos se aclaran y su borde se oscurece un poco; el resto, un aro gris suave */
+.host :focus-visible,.host .mo-lnk:focus-visible,.host .ar-card:focus-visible,.host .nt-open:focus-visible,.host .nt-tk:focus-visible,.host .nt-more:focus-visible,.host .tl-ck:focus-visible,.host .tl-x:focus-visible,.host .gr-tk:focus-visible{outline:2px solid color-mix(in srgb,var(--on) 18%,transparent);outline-offset:2px}
+.host input:focus-visible,.host textarea:focus-visible,.host select:focus-visible,.host [contenteditable]:focus-visible{outline:none}
+.ffield:focus-within,.inrow:focus-within{border-color:var(--ol);box-shadow:none}
+.hub-in input:focus{border-color:var(--ol);box-shadow:none}
+.gn:focus-visible .hit{stroke:var(--ol);stroke-width:1.5}

@@ -492,7 +492,7 @@ function createApp(host,opts={}){
   // al abrirlo por primera vez los puntos salen del centro y se colocan (un solo movimiento, no se repite)
   // resaltar: al pasar por un punto se apaga lo demás y se ve con qué se conecta
   const tip=box.querySelector('.gm-tip'),showTip=i=>{tip.innerHTML=gTipHtml(N[i]);tip.hidden=false;const x=P[i][0]*V.k+V.x,y=P[i][1]*V.k+V.y,w=tip.offsetWidth,h=tip.offsetHeight,r=N[i].r*V.k,L=Math.min(Math.max(8,x-w/2),W-w-8);let T=y-r-h-14;if(T<8)T=Math.min(H-h-8,y+r+30);tip.style.transform=`translate(${L.toFixed(0)}px,${T.toFixed(0)}px)`};
-  const hiOn=i=>{showTip(i);box.classList.add('hl');gs[i].classList.add('on');nb[i].forEach(j=>gs[j].classList.add('nb'));E.forEach(([p,q],k)=>{if(ix.get(p)===i||ix.get(q)===i)lines[k].classList.add('on')})},hiOff=()=>{tip.hidden=true;box.classList.remove('hl');box.querySelectorAll('.on,.nb').forEach(x=>x.classList.remove('on','nb'))};
+  const hiOn=i=>{showTip(i);box.classList.add('gm-hot');gs[i].classList.add('on');nb[i].forEach(j=>gs[j].classList.add('nb'));E.forEach(([p,q],k)=>{if(ix.get(p)===i||ix.get(q)===i)lines[k].classList.add('on')})},hiOff=()=>{tip.hidden=true;box.classList.remove('gm-hot');box.querySelectorAll('.on,.nb').forEach(x=>x.classList.remove('on','nb'))};
   gs.forEach((g,i)=>{g.addEventListener('focus',()=>hiOn(i));g.addEventListener('blur',hiOff);
    g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.dispatchEvent(new MouseEvent('click',{bubbles:true}))}})});
   // mover el mapa, arrastrar puntos, rueda y pellizco
