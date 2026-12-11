@@ -403,11 +403,11 @@ function createApp(host,opts={}){
    <small class="nt-when">${ago(n.at)}${n.items.length?`, ${dn} de ${n.items.length} hechas`:''}</small></article>`}).join('')}</div>`}
  function noteParts(a,n){const ctx=`data-a="${a.id}" data-n="${n.id}"`,dn=n.items.filter(t=>t.done).length;
   const opts=[...(S.areas||[]).filter(z=>z.id!==a.id&&!n.conn.includes('a:'+z.id)).map(z=>['a:'+z.id,z.n,0]),...allNotes().filter(([,z])=>z.id!==n.id&&!n.conn.includes('n:'+z.id)).map(([za,z])=>['n:'+z.id,(z.t||'Sin título')+(za.id!==a.id?` (${za.n})`:''),1])];
-  const grp=(k,l)=>{const o=opts.filter(x=>x[2]===k);return o.length?`<optgroup label="${l}">${o.map(x=>`<option value="${x[0]}">${esc(x[1])}</option>`).join('')}</optgroup>`:''};
+  const grp=(k,l)=>{const o=opts.filter(x=>x[2]===k);return o.length?`<p class="pop-h">${l}</p>${o.map(x=>`<button data-act="cnpick" data-v="${x[0]}" role="menuitem">${ic(k?'note':'area',18)}${esc(x[1])}</button>`).join('')}`:''};
   return `${n.items.length?`<section class="np"><h3>Tareas<small>${dn} de ${n.items.length}</small></h3>${taskList(n.items,ctx,null)}</section>`:''}
   ${n.links.length?`<section class="np"><h3>Enlaces</h3><div class="tl">${n.links.map(l=>`<div class="lk"><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><i>${ic('link',15)}</i><b>${esc(hostOf(l.u))}</b><span>${esc(l.u.replace(/^https?:\/\/[^/]+/,'').slice(0,70))}</span></a><button class="tl-x" data-act="lkx" ${ctx} data-l="${l.id}" aria-label="Quitar enlace" title="Quitar">${ic('x',14)}</button></div>`).join('')}</div></section>`:''}
   <div class="cn-list np-cn">${n.conn.map(c=>{const r=connOf(c);return r?`<span class="cn">${c[0]==='a'?aDot(r.a):'<i class="cn-dot"></i>'}${esc(r.l)}<button data-act="cnx" ${ctx} data-c="${c}" aria-label="Quitar conexión con ${esc(r.l)}" title="Quitar">${ic('x',13)}</button></span>`:''}).join('')}
-  ${opts.length?`<label class="cn-add">${ic('plus',15)}<span>Conectar</span><select data-cnadd ${ctx} aria-label="Conectar con un área u otro apunte"><option value="">Conectar con…</option>${grp(0,'Áreas')}${grp(1,'Apuntes')}</select></label>`:''}</div>`}
+  ${opts.length?`<button class="cn-add" data-act="cnmenu" ${ctx} aria-haspopup="menu" aria-label="Conectar con un área u otro apunte">${ic('plus',15)}<span>Conectar</span></button><template data-cnopts>${grp(0,'Áreas')}${grp(1,'Apuntes')}</template>`:''}</div>`}
  const asUrl=v=>{v=String(v).trim();if(!v||/\s/.test(v))return null;if(!/^https?:\/\//i.test(v)){if(!/^(www\.)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(v))return null;v='https://'+v}try{return new URL(v).hostname.includes('.')?v:null}catch{return null}};
  function noteLine(tk,e,pasted){const L=tk.closest('.ov.note'),n=L?._note;if(!n)return false;const v=tk.value,p=tk.selectionStart,ls=v.lastIndexOf('\n',p-1)+1,le=v.indexOf('\n',p),end=le<0?v.length:le,line=pasted??v.slice(ls,end);
   const m=pasted==null&&line.match(/^\s*(?:[-*•]|\[\s?\])\s+(.+)$/),u=!m&&asUrl(line);if(!m&&!u)return false;if(pasted!=null&&v.slice(ls,end).trim())return false;e.preventDefault();
@@ -572,7 +572,7 @@ function createApp(host,opts={}){
   </div></div>
   <div class="rfold tfold ${ui.fold0?'':'fold'}"><div>
   <div class="rh">Temas<button class="txtb" style="height:30px" data-act="personalize">Editar</button></div>
-  ${[['para','Para ti'],['saved','Guardadas'],...[...new Set(NEWS.map(n=>n.c))].map(c=>[c,c])].map(([k,l])=>`<button class="rrow ${ui.newsTab===k?'on':''}" data-act="ntab" data-v="${esc(k)}"><i style="background:${k==='para'?'var(--p)':k==='saved'?'var(--onv)':'var(--olv)'}"></i><span class="nm">${esc(l)}</span>${S.topics.includes(k)?'<em>Sigues</em>':''}</button>`).join('')}
+  ${[['para','Para ti'],['saved','Guardadas'],...[...new Set([...S.topics,...(['para','saved'].includes(ui.newsTab)?[]:[ui.newsTab])])].filter(c=>NEWS.some(n=>n.c===c)).map(c=>[c,c])].map(([k,l])=>`<button class="rrow ${ui.newsTab===k?'on':''}" data-act="ntab" data-v="${esc(k)}"><i style="background:${k==='para'?'var(--p)':k==='saved'?'var(--onv)':'var(--olv)'}"></i><span class="nm">${esc(l)}</span></button>`).join('')}
   </div></div>
   <button class="me" data-act="settings"><span class="avatar">${initials()}</span><div><b>${esc(userName())}</b><span style="${isGuest()?'color:var(--onv)':''}">${isGuest()?'Sin cuenta':'Sincronizado'}</span></div></button></nav>`}
  // apartados de la barra izquierda (y de la de abajo en el móvil); se pueden quitar en Apariencia
@@ -725,6 +725,7 @@ function createApp(host,opts={}){
   p.innerHTML=[{id:'all',n:'Todos los roles'},...S.roles].map(r=>`<button class="${ui.role===r.id?'sel':''}" data-act="setrole" data-r="${r.id}" role="menuitemradio" aria-checked="${ui.role===r.id}"><span class="rk" style="background:${r.id==='all'?'var(--onv)':RV(r.id)}"></span>${esc(r.n)}${ui.role===r.id?ic('check',18):''}</button>`).join('')+`<hr><button data-act="settings" data-to="roles">${ic('tag',20)}Gestionar roles</button>`;place(el,p)}
  let calFrom='.main';function calMenu(el){calFrom=el.closest('.rnav')?'.rnav':'.main';const again=layer.querySelector('.pop')?.dataset.owner==='calmenu';layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop'+(again?' still':'');p.dataset.owner='calmenu';p.setAttribute('role','menu');p.style.width='245px';
   p.innerHTML=S.cals.map(c=>{const on=!isHiddenCal(c.id);return `<button class="${on?'sel':''}" data-act="calvis" data-c="${c.id}" role="menuitemcheckbox" aria-checked="${on}"><span class="rk sq" style="background:${CV(c.id)}"></span>${esc(c.n)}${on?ic('check',18):''}</button>`}).join('')+`<p class="pop-note">El color de cada evento es su rol, no su calendario.</p>${(n=>n?`<button data-act="calfix">${ic("layers",20)}Poner ${n} en el calendario de su rol</button>`:'')(misCal().length)}<hr><button data-act="settings" data-to="cals">${ic('layers',20)}Gestionar calendarios</button>`;place(el,p)}
+ let cnFrom=null;
  function closeMenu(){const p=layer.querySelector('.pop');if(p){p.classList.add('out');setTimeout(()=>p.remove(),180)}}
 
  /* ---------- focus ---------- */
@@ -1023,6 +1024,8 @@ function createApp(host,opts={}){
    case 'noop':break;
    case 'role':ui.role=el.dataset.r;render();break;
    case 'rolemenu':e.stopPropagation();roleMenu(el);break;
+   case 'cnmenu':{e.stopPropagation();layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop cn-pop';p.setAttribute('role','menu');p.innerHTML=el.nextElementSibling?.innerHTML||'';cnFrom=el;place(el,p);break}
+   case 'cnpick':{const f=cnFrom;closeMenu();if(!f)break;const o=tkOwner(f.dataset);if(o&&!o.conn.includes(el.dataset.v)){o.conn.push(el.dataset.v);afterNote(f)}break}
    case 'calmenu':e.stopPropagation();calMenu(el);break;
    case 'setrole':ui.role=el.dataset.r;closeMenu();render();break;
    case 'tv':{const v=el.dataset.v,order=['list','all','board'];if(ui.tv===v)break;const dir=order.indexOf(v)>order.indexOf(ui.tv)?'go-l':'go-r';ui.tv=v;render({tvAnim:dir});break}
