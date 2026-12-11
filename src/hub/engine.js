@@ -335,7 +335,7 @@ function createApp(host,opts={}){
  /* ---------- ÁREAS ---------- */
  // un área junta todo lo que lleva su nombre o sus palabras clave en el título o las notas, aunque se creara antes; si algo encaja en varias, sale en todas
  const areaWords=a=>[a.n,...String(a.kw||'').split(',')].map(w=>norm(w).trim()).filter(w=>w.length>2);
- const areaItems=a=>{const ws=areaWords(a);return S.items.filter(x=>{const t=norm(x.t+' '+(x.notes||''));return ws.some(w=>t.includes(w))})};
+ const areaItems=a=>{const ws=areaWords(a);return S.items.filter(x=>{if(x.area!=null&&sameId(x.area,a.id))return true;const t=norm(x.t+' '+(x.notes||''));return ws.some(w=>t.includes(w))})};
  const byWhen=(p,q)=>String(p.day).localeCompare(String(q.day))||(p.s??-1)-(q.s??-1);
  function areaStats(a){const xs=areaItems(a),ts=xs.filter(x=>x.ty==='task'),done=ts.filter(x=>x.done).length;return{xs,ts,done,pct:ts.length?Math.round(done/ts.length*100):0,next:xs.filter(x=>!x.done&&x.day>=TK).sort(byWhen)[0]}}
  const aDot=a=>`<span class="ar-dot" style="background:${a.r&&S.roles.some(r=>r.id===a.r)?RV(a.r):'var(--ol)'}"></span>`;
@@ -351,22 +351,30 @@ function createApp(host,opts={}){
  const wl=b=>[...String(b||'').matchAll(/\[\[([^\]]+)\]\]/g)].map(m=>m[1].trim()).filter(Boolean);
  function areaPage(a){const st=areaStats(a),tab=ui.arTab||'tareas',NT=a.notes||[],G=a.grades||[];
   const tabs=[['tareas','Tareas',st.xs.filter(x=>!x.done).length],['apuntes','Apuntes',NT.length],['mapa','Mapa',0],['notas','Notas',G.length]];
-  const add={tareas:['areaadd','Añadir tarea'],apuntes:NT.length&&['anote','Añadir apunte'],notas:G.length&&['gradd','Añadir evaluación']}[tab],addRow=add?`<button class="ar-addrow" data-act="${add[0]}" data-v="${a.id}">${ic('plus',18)}${add[1]}</button>`:'';
+  const add={tareas:false,apuntes:NT.length&&['anote','Añadir apunte'],notas:G.length&&['gradd','Añadir evaluación']}[tab],addRow=add?`<button class="ar-addrow" data-act="${add[0]}" data-v="${a.id}">${ic('plus',18)}${add[1]}</button>`:'';
   return `${header(esc(a.n),`${st.xs.length} elemento${st.xs.length===1?'':'s'}${a.r&&S.roles.some(r=>r.id===a.r)?', '+esc(roleOf(a.r).n):''}`,`<button class="icb" data-act="area" data-v="" aria-label="Volver a Áreas" title="Volver a Áreas">${ic('cl')}</button>`)}
   <div class="ar-bar2"><div class="chips ntabs ar-tabs" role="tablist">${tabs.map(([k,l,n])=>`<button class="chip ${tab===k?'on':''}" data-act="artab" data-v="${k}" role="tab" aria-selected="${tab===k}">${l}${n?`<small>${n}</small>`:''}</button>`).join('')}</div>
   <div class="ar-acts"><button class="icb" data-act="settings" data-to="area:${a.id}" aria-label="Editar área" title="Editar área">${ic('edit',18)}</button></div></div>
   <div class="ar-body">${tab==='notas'?'':addRow}${tab==='apuntes'?notesView(a):tab==='mapa'?mapView(a):tab==='notas'?gradesView(a)+addRow:tasksView(a,st)}</div>`}
- function tasksView(a,st){const open=st.xs.filter(x=>!x.done),tk=open.filter(x=>x.ty==='task'),late=tk.filter(x=>x.day<TK).sort(byWhen),up=tk.filter(x=>x.day>=TK).sort(byWhen).slice(0,24),days=[...new Set(up.map(x=>x.day))],done=st.ts.filter(x=>x.done).sort(byWhen).reverse();
-  // las clases y eventos que se repiten salen una sola vez, con la próxima fecha y cuántas quedan
+ // tareas del área: a la izquierda lo que hay que hacer (se escribe aquí mismo), a la derecha las clases agrupadas
+ function tasksView(a,st){const open=st.xs.filter(x=>!x.done),tk=open.filter(x=>x.ty==='task').sort(byWhen),done=st.ts.filter(x=>x.done).sort(byWhen).reverse(),wk=K(addD(TODAY,7)),ayer=K(addD(TODAY,-1));
+  const B=[['Atrasadas',x=>x.day<TK],['Hoy',x=>x.day===TK],['Próximos 7 días',x=>x.day>TK&&x.day<wk],['Más adelante',x=>x.day>=wk]];
+  const due=x=>x.day<TK?(x.day===ayer?'ayer':`hace ${Math.round((FK(TK)-FK(x.day))/864e5)} días`):[x.day===TK?'':dayName(x.day).toLowerCase(),x.s!=null?fmt(x.s):''].filter(Boolean).join(', ');
+  const trow=x=>`<div class="at-r${x.done?' done':''}${ui.fresh.has(x.id)?' new':''}">${ck(x)}<button class="at-t" data-act="menu" data-id="${x.id}">${x.imp&&!x.done?`<span class="impf" aria-label="Importante">${ic('flag',13)}</span>`:''}<span>${esc(x.t)}</span></button><span class="at-d${x.day<TK&&!x.done?' late':''}">${x.done?'':due(x)}</span></div>`;
   const G=new Map();open.filter(x=>x.ty!=='task'&&x.day>=TK).sort(byWhen).forEach(x=>{const k=norm(x.t).replace(/[’']/g,'i');if(!G.has(k))G.set(k,[]);G.get(k).push(x)});
-  const when=x=>dayName(x.day).toLowerCase().replace(/^(hoy|mañana|ayer)$/,'$1')+(x.s!=null?' a las '+fmt(x.s):'');
-  return `${st.ts.length?`<div class="ar-prog"><span class="ar-bar"><i style="width:${st.pct}%"></i></span><small>${st.done} de ${st.ts.length} tareas hechas</small></div>`:''}
-  ${late.length?`<div class="sec-h"><h2>Atrasadas</h2></div><div class="list">${late.map(x=>taskRow(x,true)).join('')}</div>`:''}
-  ${days.map(k=>`<div class="sec-h"><h2>${dayName(k)}</h2></div><div class="list">${up.filter(x=>x.day===k).map(row).join('')}</div>`).join('')}
-  ${G.size?`<div class="sec-h"><h2>Clases y eventos</h2></div><div class="ev-gs">${[...G.values()].map(g=>{const x=g[0];return `<button class="ev-g" data-act="menu" data-id="${x.id}"><span class="ev-n" title="${g.length>1?g.length+" pendientes":""}">${g.length>1?g.length:ic("event",17)}</span><span class="ev-t"><b>${esc(x.t)}</b><small>Próxima ${when(x)}</small></span><span class="ev-go">${ic('cr',18)}</span></button>`}).join('')}</div>`:''}
-  ${!late.length&&!days.length&&!G.size?`<p class="ar-none">Nada pendiente. Lo que lleve "${esc(a.n)}" en el título aparecerá aquí solo.</p>`:''}
-  ${done.length?`<button class="txtb ar-donet" data-act="ardone">${ui.arDone?'Ocultar':'Ver'} ${done.length} hecha${done.length===1?'':'s'}</button>${ui.arDone?`<div class="list">${done.slice(0,30).map(x=>taskRow(x,true)).join('')}</div>`:''}`:''}
-  <p class="ar-kw">Entra lo que lleve ${areaWords(a).map(w=>`<span>${esc(w)}</span>`).join(' ')}</p>`}
+  const when=y=>`${y.day===TK?'Hoy':dayName(y.day)}${y.s!=null?', '+fmt(y.s):''}`;
+  const cls=[...G.entries()].map(([k,g])=>{const x=g[0],on=ui.evOpen===k;return `<div class="ac${on?' on':''}" style="--rc:${RV(x.r)}"><button class="ac-h" data-act="evopen" data-v="${esc(k)}" aria-expanded="${on}"><span class="ac-t"><b>${esc(x.t)}</b><small>${when(x)}${g.length>1?`, y ${g.length-1} más`:''}</small></span><span class="ac-n">${g.length}</span>${ic('down',18)}</button>
+   ${on?`<div class="ac-l">${g.slice(0,10).map(y=>`<button data-act="menu" data-id="${y.id}"><span>${y.day===TK?'Hoy':dayName(y.day)}</span><em>${y.s!=null?fmt(y.s)+(y.e!=null?' a '+fmt(y.e):''):'Todo el día'}</em></button>`).join('')}${g.length>10?`<p>y ${g.length-10} más en el calendario</p>`:''}</div>`:''}</div>`}).join('');
+  return `<div class="at"><section class="at-main" aria-label="Tareas">
+   <label class="at-add">${ic('plus',18)}<input data-aradd="${a.id}" placeholder="Escribe una tarea y pulsa Enter" autocomplete="off" enterkeyhint="done" aria-label="Nueva tarea de ${esc(a.n)}"></label>
+   ${tk.length?B.map(([h,f])=>{const xs=tk.filter(f);return xs.length?`<h3 class="at-h${h==='Atrasadas'?' late':''}">${h}<small>${xs.length}</small></h3><div class="at-list">${xs.slice(0,40).map(trow).join('')}</div>`:''}).join(''):`<p class="at-none">Nada por hacer. Escribe arriba y pulsa Enter; entiende fechas como "el viernes" o "mañana a las 17".</p>`}
+   ${done.length?`<button class="txtb ar-donet" data-act="ardone">${ui.arDone?'Ocultar':'Ver'} ${done.length} hecha${done.length===1?'':'s'}</button>${ui.arDone?`<div class="at-list">${done.slice(0,30).map(trow).join('')}</div>`:''}`:''}
+  </section><aside class="at-side" aria-label="Clases y eventos">
+   ${st.ts.length?`<div class="at-prog"><span><b>${st.done} de ${st.ts.length}</b> tareas hechas</span><span class="ar-bar"><i style="width:${st.pct}%"></i></span></div>`:''}
+   <h3 class="at-h">Clases y eventos${G.size?`<small>${G.size}</small>`:''}</h3>
+   ${G.size?`<div class="ac-list">${cls}</div>`:`<p class="at-none">Las clases y eventos que lleven "${esc(a.n)}" en el nombre aparecen aquí agrupados.</p>`}
+   <p class="ar-kw">Entra lo que lleve ${areaWords(a).map(w=>`<span>${esc(w)}</span>`).join(' ')}</p>
+  </aside></div>`}
  // apuntes: título, texto y, aparte, tareas con casilla, enlaces y conexiones reales (nada de sintaxis que escribir)
  const URLRE=/https?:\/\/[^\s<>"')\]]+/g,CKRE=/^\s*[-*]\s*\[( |x|X)\]\s*(.*)$/;
  const hostOf=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u}};
@@ -449,14 +457,26 @@ function createApp(host,opts={}){
  const gAct=(z,focus)=>z.k==='note'?`data-act="anote" data-v="${z.aid}" data-n="${z.nid}"`:z.k==='area'?(z.aid===focus?'':`data-act="area" data-v="${z.aid}"`):z.k==='grade'?`data-act="mgo" data-v="${z.aid}" data-tab="notas"`:z.k==='task'?`data-act="tkt" data-a="${z.ctx.a}"${z.ctx.n?` data-n="${z.ctx.n}"`:''}${z.ctx.g?` data-g="${z.ctx.g}"`:''} data-t="${z.ctx.t}"`:z.k==='link'?`data-act="nlink" data-u="${esc(z.u)}"`:z.k==='item'||z.k==='ev'?`data-act="menu" data-id="${z.xid}"`:'';
  const gTip=z=>({note:'Apunte',task:z.done?'Tarea hecha':'Tarea por hacer',item:'Tarea',link:'Enlace',ev:'Clase o evento',area:'Área',grade:'Evaluación',more:'Más tareas'})[z.k]+': '+z.lb+(z.c>1?', '+z.c+' veces':'');
  const GZ={in:'<path d="M12 6v12M6 12h12"/>',out:'<path d="M6 12h12"/>',fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'};
- function mapBox(key,label){return `<div class="gmap" data-gmap="${key}" role="group" aria-label="${esc(label)}"><div class="gm-tools">${[['in','Acercar'],['out','Alejar'],['fit','Ver todo']].map(([k,l])=>`<button data-gz="${k}" aria-label="${l}" title="${l}"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">${GZ[k]}</svg></button>`).join('')}</div></div>
+ // qué hay dentro de cada punto, para la ficha que sale al pasar el cursor
+ const gList=key=>{const A=S.areas||[];return{list:key==='*'?A:A.filter(z=>z.id===key),focus:key==='*'?null:key}};
+ const gSig=key=>{const{list,focus}=gList(key);if(!list.length)return '';const{N,E}=mapGraph(list,focus);return rk(N.map(z=>z.id+z.l+(z.done?1:0)+(z.v??'')+(z.c||'')).join('|')+E.map(e=>e.join('>')).join('|'))};
+ function gTipHtml(z){const A=S.areas||[],ar=A.find(a=>a.id===z.aid),pl=(n,s,p)=>`${n} ${n===1?s:p}`;let h='',b='';
+  if(z.k==='note'){const n=ar&&normNote((ar.notes||[]).find(q=>q.id===z.nid)||{});if(n){const t=String(n.b||'').trim().replace(/\s+/g,' '),dn=n.items.filter(q=>q.done).length;h='Apunte';b=`${t?`<p>${esc(t.length>130?t.slice(0,129)+'…':t)}</p>`:''}<ul>${n.items.length?`<li>${dn} de ${pl(n.items.length,'tarea','tareas')} hechas</li>`:''}${n.links.length?`<li>${pl(n.links.length,'enlace','enlaces')}</li>`:''}${n.conn.length?`<li>Conectado con ${pl(n.conn.length,'cosa','cosas')}</li>`:''}</ul>`}}
+  else if(z.k==='grade'){const g=ar&&(ar.grades||[]).find(q=>'g:'+q.id===z.id),it=g?.items||[];h='Evaluación';b=`<p>${z.v==null?'Sin nota todavía':`Nota <b>${n1(z.v)}</b> de 10`}${z.w!=null?`, cuenta un ${n1(z.w)} %`:''}</p>${it.length?`<ul><li>${it.filter(q=>q.done).length} de ${pl(it.length,'tarea','tareas')} hechas</li></ul>`:''}`}
+  else if(z.k==='ev'||z.k==='item'){const x=byId(z.xid);h=z.k==='ev'?'Clase o evento':'Tarea';if(x)b=`<p>${x.day===TK?'Hoy':dayName(x.day)}${x.s!=null?`, de ${fmt(x.s)} a ${fmt(x.e)}`:''}</p>${x.sub?`<p>${esc(x.sub)}</p>`:''}${z.c>1?`<ul><li>Hay ${z.c} seguidas con este nombre</li></ul>`:''}`}
+  else if(z.k==='task'){const c=z.ctx,par=c.n?((ar?.notes||[]).find(q=>q.id===c.n)?.t||'un apunte'):((ar?.grades||[]).find(q=>q.id===c.g)?.n||'una evaluación');h=z.done?'Tarea hecha':'Tarea por hacer';b=`<p>De ${esc(par)}</p><ul><li>Pulsa para ${z.done?'desmarcarla':'marcarla como hecha'}</li></ul>`}
+  else if(z.k==='link'){h='Enlace';b=`<p class="u">${esc(z.u)}</p>`}
+  else if(z.k==='area'&&ar){const xs=areaItems(ar).filter(x=>!x.done);h='Área';b=`<ul><li>${pl((ar.notes||[]).length,'apunte','apuntes')}</li><li>${pl((ar.grades||[]).length,'evaluación','evaluaciones')}</li><li>${pl(xs.length,'cosa pendiente','cosas pendientes')}</li></ul>`}
+  else if(z.k==='more'){h='Más tareas';b='<p>Abre el apunte o la evaluación para verlas todas.</p>'}
+  return `<small>${h}</small><b>${esc(z.l)}</b>${b}`}
+ function mapBox(key,label){return `<div class="gmap" data-gmap="${key}" data-sig="${gSig(key)}" role="group" aria-label="${esc(label)}"><div class="gm-tools">${[['in','Acercar'],['out','Alejar'],['fit','Ver todo']].map(([k,l])=>`<button data-gz="${k}" aria-label="${l}" title="${l}"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">${GZ[k]}</svg></button>`).join('')}</div></div>
   <div class="mp-key"><span><i class="k-area"></i>Área</span><span><i class="k-note"></i>Apunte</span><span><i class="k-grade"></i>Evaluación</span><span><i class="k-task"></i>Tarea</span><span><i class="k-ev"></i>Clase o evento</span><span><i class="k-link"></i>Enlace</span><span class="mp-hint">${desk()?'Arrastra para moverte, usa la rueda para acercar y pasa el ratón por un punto para ver con qué se conecta.':'Arrastra para moverte, pellizca para acercar y toca un punto para abrirlo.'}</span></div>`}
- function mountGraph(box){if(box._m)return;box._m=1;const key=box.dataset.gmap,A=S.areas||[],list=key==='*'?A:A.filter(z=>z.id===key),focus=key==='*'?null:key;if(!list.length)return;
+ function mountGraph(box){if(box._m)return;box._m=1;const key=box.dataset.gmap,{list,focus}=gList(key);if(!list.length)return;
   const{N,E}=mapGraph(list,focus);if(!N.length)return;const ix=new Map(N.map((z,i)=>[z.id,i])),nb=N.map(()=>new Set());E.forEach(([p,q])=>{const i=ix.get(p),j=ix.get(q);if(i!=null&&j!=null){nb[i].add(j);nb[j].add(i)}});
   N.forEach((z,i)=>{z.r=(GR[z.k]||4)+(z.k==='note'?Math.min(3,nb[i].size*.4):0)+(z.k==='area'&&z.aid===focus?3:0);z.lb=cut(z.k==='grade'?`${z.l}: ${z.v==null?'sin nota':n1(z.v)}`:z.l,32)});
   layout(N,E,focus?'a:'+focus:null);ui.gpos=ui.gpos||{};const SP=ui.gpos[key]||(ui.gpos[key]={});N.forEach(z=>{if(SP[z.id]){z.x=SP[z.id][0];z.y=SP[z.id][1]}});
   box.insertAdjacentHTML('afterbegin',`<svg class="gm-svg"><g class="gm-vp"><g class="gm-e">${E.map(([,,t])=>`<line class="e-${t}"/>`).join('')}</g><g class="gm-n">${N.map((z,i)=>{const a=gAct(z,focus);return `<g class="gn gn-${z.k}${z.done?' done':''}${z.far?' far':''}${SMALL.has(z.k)?' sm':''}" data-i="${i}" ${a}${a?` tabindex="0" role="${z.k==='task'?'checkbox':'button'}"`:''}${z.k==='task'?` aria-checked="${!!z.done}"`:''} aria-label="${esc(gTip(z))}"><circle class="hit" r="${Math.max(13,z.r+8)}"/>${z.k==='area'?`<path class="dot" d="${COOKIE}" transform="translate(${-z.r} ${-z.r}) scale(${z.r/50})" style="fill:${z.col}"/>`:`<circle class="dot" r="${z.r}"/>`}${z.k==='grade'&&z.v!=null?`<circle class="gv" r="${z.r-3}"/>`:''}<text y="${z.r+(z.k==='area'?15:12)}">${esc(z.lb)}</text></g>`}).join('')}</g></g></svg>`);
-  const svg=box.querySelector('svg'),vp=svg.querySelector('.gm-vp'),lines=[...svg.querySelectorAll('.gm-e line')],gs=[...svg.querySelectorAll('.gn')],P=N.map(z=>[z.x,z.y]);
+  box.insertAdjacentHTML('beforeend','<div class="gm-tip" role="tooltip" hidden></div>');const svg=box.querySelector('svg'),vp=svg.querySelector('.gm-vp'),lines=[...svg.querySelectorAll('.gm-e line')],gs=[...svg.querySelectorAll('.gn')],P=N.map(z=>[z.x,z.y]);
   const draw=()=>{gs.forEach((g,i)=>g.setAttribute('transform',`translate(${P[i][0].toFixed(1)} ${P[i][1].toFixed(1)})`));E.forEach(([p,q],k)=>{const a=P[ix.get(p)],b=P[ix.get(q)];if(!a||!b)return;const l=lines[k];l.setAttribute('x1',a[0].toFixed(1));l.setAttribute('y1',a[1].toFixed(1));l.setAttribute('x2',b[0].toFixed(1));l.setAttribute('y2',b[1].toFixed(1))})};
   const W=box.clientWidth,H=box.clientHeight;
   // nunca se acerca más de tamaño real: con pocas cosas el mapa queda tranquilo en el centro, no gigante
@@ -469,7 +489,8 @@ function createApp(host,opts={}){
   ui.gseen=ui.gseen||{};if(!ui.gseen[key]&&!matchMedia('(prefers-reduced-motion: reduce)').matches){ui.gseen[key]=1;const F=P.map(p=>[...p]),c=focus?[0,0]:[F.reduce((s,p)=>s+p[0],0)/F.length,F.reduce((s,p)=>s+p[1],0)/F.length],t0=performance.now();
    const step=t=>{const u=Math.min(1,(t-t0)/850),e=1-Math.pow(1-u,3);P.forEach((p,i)=>{p[0]=c[0]+(F[i][0]-c[0])*(.08+.92*e);p[1]=c[1]+(F[i][1]-c[1])*(.08+.92*e)});draw();if(u<1&&box.isConnected)requestAnimationFrame(step)};requestAnimationFrame(step)}
   // resaltar: al pasar por un punto se apaga lo demás y se ve con qué se conecta
-  const hiOn=i=>{box.classList.add('hl');gs[i].classList.add('on');nb[i].forEach(j=>gs[j].classList.add('nb'));E.forEach(([p,q],k)=>{if(ix.get(p)===i||ix.get(q)===i)lines[k].classList.add('on')})},hiOff=()=>{box.classList.remove('hl');box.querySelectorAll('.on,.nb').forEach(x=>x.classList.remove('on','nb'))};
+  const tip=box.querySelector('.gm-tip'),showTip=i=>{tip.innerHTML=gTipHtml(N[i]);tip.hidden=false;const x=P[i][0]*V.k+V.x,y=P[i][1]*V.k+V.y,w=tip.offsetWidth,h=tip.offsetHeight,r=N[i].r*V.k,L=Math.min(Math.max(8,x-w/2),W-w-8);let T=y-r-h-14;if(T<8)T=Math.min(H-h-8,y+r+30);tip.style.transform=`translate(${L.toFixed(0)}px,${T.toFixed(0)}px)`};
+  const hiOn=i=>{showTip(i);box.classList.add('hl');gs[i].classList.add('on');nb[i].forEach(j=>gs[j].classList.add('nb'));E.forEach(([p,q],k)=>{if(ix.get(p)===i||ix.get(q)===i)lines[k].classList.add('on')})},hiOff=()=>{tip.hidden=true;box.classList.remove('hl');box.querySelectorAll('.on,.nb').forEach(x=>x.classList.remove('on','nb'))};
   gs.forEach((g,i)=>{g.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'&&!drag)hiOn(i)});g.addEventListener('pointerleave',()=>{if(!drag)hiOff()});g.addEventListener('focus',()=>hiOn(i));g.addEventListener('blur',hiOff);
    g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.dispatchEvent(new MouseEvent('click',{bubbles:true}))}})});
   // mover el mapa, arrastrar puntos, rueda y pellizco
@@ -480,10 +501,10 @@ function createApp(host,opts={}){
   svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const p=loc(e);pts.set(e.pointerId,p);
    if(pinch&&pts.size===2){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomAt(pinch.k*d/pinch.d/V.k,(a[0]+b[0])/2,(a[1]+b[1])/2);moved=true;return}
    if(!drag)return;const dx=p[0]-drag.x,dy=p[1]-drag.y;if(!moved){if(Math.hypot(dx,dy)<5)return;moved=true;box.classList.add('grabbing');try{svg.setPointerCapture(drag.id)}catch{}}
-   if(drag.pan){V={k:V.k,x:drag.vx+dx,y:drag.vy+dy};apply()}else{P[drag.i]=[drag.ox+dx/V.k,drag.oy+dy/V.k];SP[N[drag.i].id]=P[drag.i];draw()}});
+   if(drag.pan){tip.hidden=true;V={k:V.k,x:drag.vx+dx,y:drag.vy+dy};apply()}else{P[drag.i]=[drag.ox+dx/V.k,drag.oy+dy/V.k];SP[N[drag.i].id]=P[drag.i];draw()}});
   const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!pts.size){drag=null;box.classList.remove('grabbing')}};svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
   box.addEventListener('click',e=>{if(moved){e.stopPropagation();e.preventDefault();moved=false}},true);
-  svg.addEventListener('wheel',e=>{e.preventDefault();const p=loc(e);zoomAt(Math.exp(-e.deltaY*.0015),p[0],p[1])},{passive:false});
+  svg.addEventListener('wheel',e=>{e.preventDefault();tip.hidden=true;const p=loc(e);zoomAt(Math.exp(-e.deltaY*.0015),p[0],p[1])},{passive:false});
   box.querySelectorAll('[data-gz]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const v=b.dataset.gz;if(v==='fit'){V=fit();apply()}else zoomAt(v==='in'?1.3:1/1.3,W/2,H/2)}))}
  function mapView(a){if(!(a.notes||[]).length&&!(a.grades||[]).length&&!areaItems(a).some(x=>!x.done))return `<div class="ar-empty"><b>El mapa sale de lo que tienes</b><p>Aquí aparecen conectados tus apuntes con sus tareas y enlaces, las evaluaciones con su nota y las clases o tareas del área.</p><button class="tonal" data-act="anote" data-v="${a.id}">${ic('plus',18)}Primer apunte</button></div>`;
   return mapBox(a.id,'Mapa de '+a.n)}
@@ -549,7 +570,7 @@ function createApp(host,opts={}){
   <button class="fab" data-act="fab" aria-label="Crear" aria-expanded="${host.classList.contains('fabopen')}">${ic('plus',28)}</button>`}
  function render(opts={}){watchShared();if((S.navOff||[]).includes(ui.view))ui.view=navOn()[0][0];
   if(drag)return;
-  const oldFold=app.querySelector('.rfold'),wasFold=oldFold?oldFold.classList.contains('fold'):null,_f=(ui.fold0=wasFold??ui.view==='news'),oldNav=app.querySelector('.bnav'),sc=app.querySelector('.scroll'),top=sc?sc.scrollTop:0,rl=app.querySelector('[data-rail]'),rx=rl?rl.scrollLeft:null,owl=app.querySelector('[data-wlat]'),wlx=owl?owl.scrollLeft:null,wlk=owl?.firstElementChild?.dataset.day,sd=app.querySelector('.side'),stop=sd?sd.scrollTop:0;
+  const oldMap=app.querySelector('.gmap'),oldFold=app.querySelector('.rfold'),wasFold=oldFold?oldFold.classList.contains('fold'):null,_f=(ui.fold0=wasFold??ui.view==='news'),oldNav=app.querySelector('.bnav'),sc=app.querySelector('.scroll'),top=sc?sc.scrollTop:0,rl=app.querySelector('[data-rail]'),rx=rl?rl.scrollLeft:null,owl=app.querySelector('[data-wlat]'),wlx=owl?owl.scrollLeft:null,wlk=owl?.firstElementChild?.dataset.day,sd=app.querySelector('.side'),stop=sd?sd.scrollTop:0;
   app.dataset.view=ui.view;app.dataset.mode=ui.mode;
   const pend=onKey(TK,true).filter(x=>!x.done&&x.ty==='task').length+overdue().length;document.title=(pend?`(${pend}) `:'')+{hoy:'Hoy',cal:'Calendario',news:'Noticias',areas:'Áreas'}[ui.view]+' · StudentHub';
   const v=ui.view==='hoy'?hoy(opts.tvAnim):ui.view==='cal'?cal(opts.anim,opts.dayAnim):ui.view==='areas'?areas():news();
@@ -567,7 +588,7 @@ function createApp(host,opts={}){
   if(oldNav){const nn=app.querySelector('.bnav');nn.replaceWith(oldNav);oldNav.offsetWidth;oldNav.querySelectorAll('.ni').forEach(b=>b.classList.toggle('on',b.dataset.v===ui.view))}
   // roles y calendarios no sirven en Noticias: se pliegan con transición
   const rf=app.querySelector('.rfold'),tf=app.querySelector('.tfold');if(rf&&tf){const f=ui.view==='news';[rf,tf].forEach(z=>[...z.firstElementChild.children].forEach((c,i)=>c.style.setProperty('--i',Math.min(i,10))));if(f!==ui.fold0){rf.offsetWidth;rf.classList.toggle('fold',f);tf.classList.toggle('fold',!f)}rf.inert=f;tf.inert=!f}
-  navInd(app.querySelector('.bnav'));segs(app);app.querySelectorAll('[data-gmap]').forEach(mountGraph);ui.fresh.clear();coach();
+  navInd(app.querySelector('.bnav'));segs(app);{const nm=app.querySelector('[data-gmap]');if(oldMap&&nm&&oldMap!==nm&&oldMap.dataset.gmap===nm.dataset.gmap&&oldMap.dataset.sig===nm.dataset.sig)nm.replaceWith(oldMap)}app.querySelectorAll('[data-gmap]').forEach(mountGraph);ui.fresh.clear();coach();
  }
  // indicador que se desliza de la opción anterior a la nueva en cualquier selector segmentado
  // barra inferior: la píldora oscura viaja de la pestaña anterior a la nueva mientras esta se ensancha
@@ -1103,6 +1124,7 @@ function createApp(host,opts={}){
    case 'delcal':askDelete('cal',el.dataset.c);break;
    case 'delrole':askDelete('role',el.dataset.r);break;
    case 'area':ui.area=el.dataset.v||null;ui.arDone=false;ui.arTab='tareas';render({switch:true});break;
+   case 'evopen':ui.evOpen=ui.evOpen===el.dataset.v?null:el.dataset.v;render();break;
    case 'ardone':ui.arDone=!ui.arDone;render();break;
    case 'artab':ui.arTab=el.dataset.v;render();break;
    case 'arall':ui.arAll=el.dataset.v;render();break;
@@ -1154,7 +1176,8 @@ function createApp(host,opts={}){
   if(t.matches('[data-rolekw]')){roleOf(t.dataset.rolekw).kw=t.value;commit()}
   if(t.matches('[data-areaname],[data-areakw]')){const a=(S.areas||[]).find(z=>z.id===(t.dataset.areaname||t.dataset.areakw));if(a){if(t.dataset.areaname){if(t.value.trim())a.n=t.value.trim()}else a.kw=t.value;commit()}}});
  host.addEventListener('submit',e=>{if(e.target.matches('[data-hubform]')){e.preventDefault();hubSay(e.target.closest('.ov'),e.target.querySelector('[data-q]').value)}});
- host.addEventListener('keydown',e=>{const tk=e.target;if(e.key==='Enter'&&tk.matches('[data-tkadd],[data-lkadd]')){e.preventDefault();const o=tkOwner(tk.dataset),v=tk.value.trim();if(!o||!v)return;
+ host.addEventListener('keydown',e=>{const tk=e.target;if(e.key==='Enter'&&tk.matches('[data-aradd]')){e.preventDefault();const a=(S.areas||[]).find(z=>sameId(z.id,tk.dataset.aradd)),v=tk.value.trim();if(!a||!v)return;const o=parse(v),r=a.r&&S.roles.some(q=>q.id===a.r)?a.r:(o.r||persRole()),id=uid();snap();
+   S.items.push({id,day:o.dates[0]?K(o.dates[0]):TK,t:o.t||cap(v),r,ty:'task',cal:calFor(r),area:a.id,sub:'',o:99,...(o.s!=null?{s:o.s,e:Math.min(24,o.s+(o.dur||1))}:{dur:o.dur||.5}),...(o.imp?{imp:true}:{})});ui.fresh.add(id);commit();const ni=app.querySelector('[data-aradd]');if(ni){ni.focus();ni.placeholder='Añadida. Escribe otra o pulsa fuera'}return}if(e.key==='Enter'&&tk.matches('[data-tkadd],[data-lkadd]')){e.preventDefault();const o=tkOwner(tk.dataset),v=tk.value.trim();if(!o||!v)return;
    if(tk.matches('[data-tkadd]')){o.items.push({id:'t'+uid(),t:v,done:false});afterNote(tk,tk.dataset.n?'[data-tkadd]':`[data-tkadd][data-g="${tk.dataset.g}"]`);return}
    let u=/^https?:\/\//i.test(v)?v:'https://'+v,ok=false;try{const h=new URL(u).hostname;ok=h.includes('.')&&!/\s/.test(v)}catch{}
    if(!ok){tk.classList.remove('shake');tk.offsetWidth;tk.classList.add('shake');tk.setAttribute('aria-invalid','true');tk.placeholder='Eso no parece un enlace';return}
