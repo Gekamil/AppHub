@@ -1,5 +1,5 @@
 // Service Worker de AppHub para funcionamiento offline y actualizaciones automáticas (OTA)
-const CACHE_NAME = 'apphub-cache-v37'
+const CACHE_NAME = 'apphub-cache-v38'
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',

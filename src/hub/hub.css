@@ -1408,3 +1408,4 @@ p.ar-kw span{display:inline-block;padding:2px 9px;border-radius:99px;background:
 .ar-none{color:var(--onv);margin:6px 2px 0}
 .ev-go{margin-left:auto;color:var(--ol);display:grid}
 @container (max-width:899px){.host .ar-bar2{flex-direction:row;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.host .ar-bar2 .ar-tabs{flex:1;min-width:0}.host .ar-bar2 .ar-acts{padding-bottom:4px}.ar-acts .icb{width:38px;height:38px}}
+.pop-note{margin:6px 14px 2px;font-size:12.5px;line-height:1.4;color:var(--onv);max-width:240px}

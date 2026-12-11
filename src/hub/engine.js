@@ -53,6 +53,8 @@ const overdueAll=()=>S.items.filter(x=>x.ty==='task'&&!x.done&&x.day<TK);
 const isGuest=()=>!USER||USER.isGuest||USER.uid==='guest'||!USER.email;
 const userName=()=>isGuest()?'Invitado':(USER.displayName||USER.email.split('@')[0]);
 const initials=()=>{if(isGuest())return ic('user',20);const w=userName().trim().split(/\s+/);return esc(((w[0]||'')[0]||'')+((w[1]||'')[0]||'')).toUpperCase()||'?'};
+const calMatch=r=>{const ws=norm(roleOf(r).n||'').split(/[^a-z0-9]+/).filter(w=>w.length>3);return (ws.length&&S.cals.find(c=>c.ty==='own'&&norm(c.n).split(/[^a-z0-9]+/).some(w=>ws.includes(w))))?.id??null},calFor=r=>calMatch(r)??ownCal();
+const misCal=()=>S.items.filter(x=>{const m=calMatch(x.r);return m!=null&&calOf(x.cal).ty==='own'&&!sameId(calOf(x.cal).id,m)});
 const ownCal=()=>(S.cals.find(c=>c.ty==='own')||S.cals[0]||NO_CAL).id;
 const persRole=()=>(S.roles.find(r=>/personal/i.test(r.n))||S.roles[0]||NO_ROLE).id;
 
@@ -184,7 +186,7 @@ function createApp(host,opts={}){
  const desk=()=>host.clientWidth>=900;
  const zoom=()=>host.getBoundingClientRect().width/host.offsetWidth||1;
  const isHiddenCal=id=>S.hidden.some(z=>sameId(z,id));
- const vis=x=>!isHiddenCal(x.cal)&&(ui.role==='all'||sameId(x.r,ui.role));
+ const vis=x=>!isHiddenCal(calOf(x.cal).id)&&(ui.role==='all'||sameId(x.r,ui.role));
  const matchesRep=(x,k)=>{if(!x.rep||x.day>=k)return false;const a=FK(x.day),b=FK(k);if((b-TODAY)/864e5>120)return false;
   if(x.rep==='d')return true;if(x.rep==='w')return a.getDay()===b.getDay();if(x.rep==='m')return a.getDate()===b.getDate();return false};
  const onKey=(k,all)=>{const direct=S.items.filter(x=>x.day===k&&(all||vis(x)));
@@ -660,7 +662,7 @@ function createApp(host,opts={}){
   const li=L.querySelector('[data-f=link]');if(li)form.link=li.value.trim();const ni=L.querySelector('[data-f=notes]');if(ni)form.notes=ni.value.trim();
   if(form.link&&!/^https?:\/\/\S+$/i.test(form.link)){if(!li){form.xopen='link';syncForm(L)}L.querySelector('[data-linkerr]').hidden=false;return}
   const role=form.r||o.r||persRole();snap();form.saved=true;
-  const fields=d=>({day:d,t:cap(title.replace(/\s+/g,' ')),r:role,ty:form.ty,cal:form.cal,link:form.link||undefined,notes:form.notes||undefined,alarm:form.alarm,rep:form.rep||undefined,imp:form.imp||undefined,ico:form.ico||undefined,...(form.time!=null?{s:form.time,e:Math.min(24,form.time+form.dur)}:{s:undefined,e:undefined,dur:form.dur})});
+  const fields=d=>({day:d,t:cap(title.replace(/\s+/g,' ')),r:role,ty:form.ty,cal:form.touched.has('cal')?form.cal:calFor(role),link:form.link||undefined,notes:form.notes||undefined,alarm:form.alarm,rep:form.rep||undefined,imp:form.imp||undefined,ico:form.ico||undefined,...(form.time!=null?{s:form.time,e:Math.min(24,form.time+form.dur)}:{s:undefined,e:undefined,dur:form.dur})});
   if(form.id){const x=byId(form.id);Object.assign(x,fields(form.day));Object.keys(x).forEach(z=>x[z]===undefined&&delete x[z]);close(L);ui.fresh.add(x.id);commit();snack('Cambios guardados',true);return}
   let days=!form.touched.has('day')&&o.dates.length>1?o.dates.map(K):[form.day];
   if(form.rep){const base=FK(days[0]),n={d:14,w:10,m:6}[form.rep];days=Array.from({length:n},(_,i)=>K(form.rep==='m'?new Date(base.getFullYear(),base.getMonth()+i,base.getDate()):addD(base,form.rep==='d'?i:i*7)))}
@@ -672,7 +674,7 @@ function createApp(host,opts={}){
   const when=`${dayName(x.day)}${x.s!=null?`, de ${fmt(x.s)} a ${fmt(x.e)}`:x.ty==='task'?`, sin hora${x.dur?' ('+durL(x.dur)+')':''}`:', todo el día'}`;
   const L=open('sheet det',`<div class="grabz"><i></i></div><div class="pbody">
    <div class="det-h"><span class="det-ic" style="${RB(x.r)}">${ic(itemIcon(x),26)}</span><div class="tx"><h2 class="${x.done?'done-t':''}">${esc(x.t)}</h2><p>${when}</p></div><button class="icb qa-x" data-act="close" aria-label="Cerrar">${ic('x',20)}</button></div>
-   <div class="det-tags"><span class="tagp" style="${RB(x.r)};background:var(--b);color:var(--t)"><i style="background:${RV(x.r)}"></i>${esc(r.n)}</span><span class="tagp"><i class="sq" style="background:${CV(c.id)}"></i>${esc(c.n)}</span>${x.imp?`<span class="tagp imp">${ic('flag',14)}Importante</span>`:''}${x.prog&&!x.done?`<span class="tagp"><span class="live">En curso</span></span>`:''}${x.rep?`<span class="tagp">${ic('repeat',14)}${REP[x.rep]}</span>`:''}${x.alarm&&x.alarm!=='No'?`<span class="tagp">${ic('bell',14)}Aviso ${x.alarm} antes</span>`:''}</div>
+   <div class="det-tags"><span class="tagp" title="Rol" style="${RB(x.r)};background:var(--b);color:var(--t)"><i style="background:${RV(x.r)}"></i>${esc(r.n)}</span><span class="tagp" title="Calendario">${ic("layers",14)}Calendario ${esc(c.n)}</span>${x.imp?`<span class="tagp imp">${ic('flag',14)}Importante</span>`:''}${x.prog&&!x.done?`<span class="tagp"><span class="live">En curso</span></span>`:''}${x.rep?`<span class="tagp">${ic('repeat',14)}${REP[x.rep]}</span>`:''}${x.alarm&&x.alarm!=='No'?`<span class="tagp">${ic('bell',14)}Aviso ${x.alarm} antes</span>`:''}</div>
    ${x.sub?`<div class="det-row">${ic('pin',18)}<span>${esc(x.sub)}</span></div>`:''}
    ${(()=>{const mail=(x.t+' '+(x.notes||'')).match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/);const notesRest=(x.notes||'').split('\n').filter(ln=>!mail||ln.trim()!==mail[0]).join('\n').trim();return `${mail?`<a class="det-row lnk" href="mailto:${esc(mail[0])}">${ic('send',18)}<span>Escribir a ${esc(mail[0])}</span>${ic('cr',16)}</a>`:''}${x.link?`<a class="det-row lnk" href="${esc(x.link)}" target="_blank" rel="noopener">${ic('link',18)}<span>${esc(x.link.replace(/^https?:\/\//,''))}</span>${ic('cr',16)}</a>`:''}${notesRest?`<div class="det-row">${ic('note',18)}<span>${esc(notesRest)}</span></div>`:''}`})()}
    <div class="det-acts">${x.ty==='task'?`<button class="filled" data-act="d-done">${ic('check',20)}${x.done?'Marcar pendiente':'Completar'}</button>`:x.link?`<a class="filled" href="${esc(x.link)}" target="_blank" rel="noopener">${ic('link',20)}Abrir enlace</a>`:''}<button class="tonal" data-act="d-focus">${ic('focus',20)}Focus</button></div>
@@ -689,7 +691,7 @@ function createApp(host,opts={}){
  function roleMenu(el){const again=layer.querySelector('.pop')?.dataset.owner==='rolemenu';layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop'+(again?' still':'');p.dataset.owner='rolemenu';p.setAttribute('role','menu');p.style.width='230px';
   p.innerHTML=[{id:'all',n:'Todos los roles'},...S.roles].map(r=>`<button class="${ui.role===r.id?'sel':''}" data-act="setrole" data-r="${r.id}" role="menuitemradio" aria-checked="${ui.role===r.id}"><span class="rk" style="background:${r.id==='all'?'var(--onv)':RV(r.id)}"></span>${esc(r.n)}${ui.role===r.id?ic('check',18):''}</button>`).join('')+`<hr><button data-act="settings" data-to="roles">${ic('tag',20)}Gestionar roles</button>`;place(el,p)}
  let calFrom='.main';function calMenu(el){calFrom=el.closest('.rnav')?'.rnav':'.main';const again=layer.querySelector('.pop')?.dataset.owner==='calmenu';layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop'+(again?' still':'');p.dataset.owner='calmenu';p.setAttribute('role','menu');p.style.width='245px';
-  p.innerHTML=S.cals.map(c=>{const on=!isHiddenCal(c.id);return `<button class="${on?'sel':''}" data-act="calvis" data-c="${c.id}" role="menuitemcheckbox" aria-checked="${on}"><span class="rk sq" style="background:${CV(c.id)}"></span>${esc(c.n)}${on?ic('check',18):''}</button>`}).join('')+`<hr><button data-act="settings" data-to="cals">${ic('layers',20)}Gestionar calendarios</button>`;place(el,p)}
+  p.innerHTML=S.cals.map(c=>{const on=!isHiddenCal(c.id);return `<button class="${on?'sel':''}" data-act="calvis" data-c="${c.id}" role="menuitemcheckbox" aria-checked="${on}"><span class="rk sq" style="background:${CV(c.id)}"></span>${esc(c.n)}${on?ic('check',18):''}</button>`}).join('')+`<p class="pop-note">El color de cada evento es su rol, no su calendario.</p>${(n=>n?`<button data-act="calfix">${ic("layers",20)}Poner ${n} en el calendario de su rol</button>`:'')(misCal().length)}<hr><button data-act="settings" data-to="cals">${ic('layers',20)}Gestionar calendarios</button>`;place(el,p)}
  function closeMenu(){const p=layer.querySelector('.pop');if(p){p.classList.add('out');setTimeout(()=>p.remove(),180)}}
 
  /* ---------- focus ---------- */
@@ -716,7 +718,7 @@ function createApp(host,opts={}){
  function hubReply(q){const l=norm(q).trim();
   if(/^(crea|anade|apunta|pon|agenda|recuerdame|nueva|nuevo|anota)\b/.test(l)){const o=parse(q.replace(/^\S+\s*(una?\s|el\s|la\s)?(nueva\s|nuevo\s)?(tarea|evento|recordatorio|cita)?\s*(llamad[ao]\s|que se llame\s|de\s|para\s)?/i,''));if(!o.t)return{t:'¿Qué quieres que apunte? Por ejemplo: "crea repasar redes el viernes a las 17h".'};
    const ty=o.s!=null&&!/repasar|estudiar|entregar|leer|hacer|terminar|enviar/.test(norm(o.t))?'ev':'task';snap();const days=(o.dates.length?o.dates:[TODAY]).map(K),ids=[];
-   days.forEach(k=>{const id=uid();ids.push(id);ui.fresh.add(id);S.items.push({id,day:k,t:o.t,r:o.r||persRole(),ty,cal:ownCal(),sub:'',...(o.s!=null?{s:o.s,e:o.s+(o.dur||1)}:{dur:o.dur||.5}),o:99})});commit();
+   days.forEach(k=>{const id=uid();ids.push(id);ui.fresh.add(id);S.items.push({id,day:k,t:o.t,r:o.r||persRole(),ty,cal:calFor(o.r||persRole()),sub:'',...(o.s!=null?{s:o.s,e:o.s+(o.dur||1)}:{dur:o.dur||.5}),o:99})});commit();
    const x=byId(ids[0]);return{t:`Hecho. He apuntado ${ty==='task'?'la tarea':'el evento'} "${esc(x.t)}" para ${when(x)}${days.length>1?` y ${days.length-1} día${days.length>2?'s':''} más`:''}.`,...card(ids,`<button class="fil" data-act="hub-go" data-id="${ids[0]}">Ver en el calendario</button><button data-act="hub-undo">Deshacer</button>`)}}
   if(/^(mueve|pasa|cambia|retrasa|adelanta)\b/.test(l)){const m=q.match(/^\S+\s+(.+?)\s+(a|al|para)\s+(.+)$/i);if(!m)return{t:'Dime qué mover y a cuándo. Por ejemplo: "mueve gimnasio al viernes a las 19h".'};
    const x=findItem(m[1]);if(!x)return{t:`No encuentro "${esc(m[1])}" en tu calendario.`};const o=parse(m[2]+' '+m[3]);if(!o.dates.length&&o.s==null)return{t:'¿A qué día u hora lo muevo?'};
@@ -1002,6 +1004,7 @@ function createApp(host,opts={}){
    case 'tlall':ui.tlAll=!ui.tlAll;render();break;
    case 'prev':case 'next':{const s=a==='next'?1:-1,c=ui.cursor;ui.cursor=ui.mode==='mes'?new Date(c.getFullYear(),c.getMonth()+s,1):addD(c,ui.mode==='semana'?7*s:s);render({anim:s>0?'go-l':'go-r',dayAnim:s>0?'go-l':'go-r'});break}
    case 'calvis':{const c=String(el.dataset.c);S.hidden=isHiddenCal(c)?S.hidden.filter(z=>!sameId(z,c)):[...S.hidden,c];commit();if(layer.querySelector('.pop')){const prev=el.closest('.pop');if(prev){const btn=app.querySelector(calFrom+' [data-act=calmenu]')||app.querySelector('[data-act=calmenu]');if(btn)calMenu(btn)}}break}
+   case 'calfix':{const xs=misCal();snap();xs.forEach(x=>{x.cal=calFor(x.r)});closeMenu();commit();snack(xs.length+(xs.length===1?' elemento movido':' elementos movidos')+' a su calendario',true);break}
    case 'unhide':{const c=String(el.dataset.c);S.hidden=S.hidden.filter(z=>!sameId(z,c));commit();snack('Calendario visible');break}
    case 'ntab':{const ks=[...el.parentElement.children].map(b=>b.dataset.v),dir=ks.indexOf(el.dataset.v)>=ks.indexOf(ui.newsTab)?'go-l':'go-r';if(ui.newsTab===el.dataset.v)break;ui.newsTab=el.dataset.v;ui.open=null;ui.nAnim=dir;render();ui.nAnim='';break}
    case 'nopen':if(e.target.closest('button'))break;{const id=el.dataset.id,was=ui.open===id;app.querySelectorAll('.ncard').forEach(c=>c.setAttribute('aria-expanded','false'));el.setAttribute('aria-expanded',String(!was));ui.open=was?null:id;break}
@@ -1059,7 +1062,7 @@ function createApp(host,opts={}){
    case 'hub-undo':if(undo()){ui.hub.push({t:'Deshecho. Todo está como antes.'});paintHub(top)}break;
    case 'hub-del':{const x=byId(el.dataset.id);if(!x)break;snap();S.items=S.items.filter(i=>i!==x);commit();ui.hub.push({t:`Eliminado "${esc(x.t)}".`,html:`<div class="hcard"><div class="hacts"><button data-act="hub-undo">Deshacer</button></div></div>`});paintHub(top);break}
    case 'hub-no':ui.hub.push({t:'Vale, lo dejo como está.'});paintHub(top);break;
-   case 'hub-plan':{const ex=byId(el.dataset.id);snap();const ids=[];for(let d=addD(TODAY,1);K(d)<ex.day;d=addD(d,1)){const id=uid();ids.push(id);S.items.push({id,day:K(d),t:'Repasar para '+ex.t.toLowerCase(),r:ex.r,ty:'task',cal:ownCal(),sub:'45 min',dur:.75,o:99})}commit();ui.hub.push({t:`Apuntado: ${ids.length} repasos de 45 minutos, uno cada día hasta el examen.`,html:`<div class="hcard"><div class="hacts"><button data-act="hub-undo">Deshacer</button></div></div>`});paintHub(top);break}
+   case 'hub-plan':{const ex=byId(el.dataset.id);snap();const ids=[];for(let d=addD(TODAY,1);K(d)<ex.day;d=addD(d,1)){const id=uid();ids.push(id);S.items.push({id,day:K(d),t:'Repasar para '+ex.t.toLowerCase(),r:ex.r,ty:'task',cal:calFor(ex.r),sub:'45 min',dur:.75,o:99})}commit();ui.hub.push({t:`Apuntado: ${ids.length} repasos de 45 minutos, uno cada día hasta el examen.`,html:`<div class="hcard"><div class="hacts"><button data-act="hub-undo">Deshacer</button></div></div>`});paintHub(top);break}
    /* ajustes */
    case 'push':push(top,el.dataset.to);break;
    case 'pop-page':popPage(top);break;
