@@ -1520,19 +1520,21 @@ html.dark .host .sw.on:after{background:var(--op)}
 /* Hoy: base en tinta, el color sale de tus cosas y el acento solo en lo que se pulsa */
 .txtb{color:var(--on)}
 .txtb:hover{background:color-mix(in srgb,var(--on) 7%,transparent)}
+@container (min-width:900px){
 .hoystrip .sd{background:transparent}
 .hoystrip .sd.has{background:var(--c1)}
 .hoystrip .sd:not(.sel):hover{background:var(--c1)}
 .hoystrip .sd small{color:var(--onv)}
 .hoystrip .sd:not(.has):not(.sel) small{opacity:.6}
 .hoystrip .sd .sd-dots{margin:2px 0 1px}
+html .host .hoystrip .sd.sel{background:var(--p);color:var(--op)}
+}
 html .host .next{background:color-mix(in srgb,var(--rc,var(--on)) 11%,var(--s));color:var(--on);border:0}
 html .host .next small{color:color-mix(in srgb,var(--rc,var(--on)) 65%,var(--on))}
 html .host .next p{color:var(--onv)}
 html .host .next .bg2 .fil{background:var(--on);color:var(--s)}
 html .host .next.free{background:none;padding:6px 2px 4px}
 html .host .next.free small{color:var(--onv)}
-html .host .hoystrip .sd.sel{background:var(--p);color:var(--op)}
 .dcol.td{background:color-mix(in srgb,var(--on) 3%,transparent)}
 /* resto de pestañas: el texto informativo no lleva el acento */
 .ncard .why{color:var(--onv)}
@@ -1540,3 +1542,7 @@ html .host .hoystrip .sd.sel{background:var(--p);color:var(--op)}
 .det-row.lnk,.det-row.lnk svg{color:var(--on)}
 .addbtn{border:0;background:var(--c2);color:var(--on)}
 .addbtn:hover{background:color-mix(in srgb,var(--on) 10%,var(--c2))}
+/* móvil: los temas de noticias se ven deslizables, no cortados */
+@container (max-width:899px){.ntabs:not(.ar-tabs){-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:40px}}
+.ntabs .chip.on{box-shadow:inset 0 -2px 0 var(--on)}
+.host .ar-donet{margin-left:-4px}

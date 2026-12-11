@@ -350,9 +350,9 @@ function createApp(host,opts={}){
  function areas(){const A=S.areas||[],cur=A.find(z=>z.id===ui.area);if(cur)return areaPage(cur);
   const vw=A.length&&ui.arAll==='mapa'?'mapa':'lista',sw=A.length?`<div class="chips ntabs ar-tabs" role="tablist">${[['lista','Todas'],['mapa','Mapa general']].map(([k,l])=>`<button class="chip ${vw===k?'on':''}" data-act="arall" data-v="${k}" role="tab" aria-selected="${vw===k}">${l}</button>`).join('')}</div>`:'';
   if(vw==='mapa')return `${header('Áreas','Todo lo que tienes y cómo se conecta')}${sw}${mapBox('*','Mapa general de tus áreas')}`;
-  return `${header('Áreas','Proyectos, metas y temas, cada uno con lo suyo')}${sw}
+  return `${header('Áreas','Tus asignaturas y proyectos')}${sw}
   <div class="ar-grid">${A.map(a=>{const st=areaStats(a);return `<button class="ar-card" data-act="area" data-v="${a.id}"><span class="ar-h">${aDot(a)}<b>${esc(a.n)}</b></span><small>${st.xs.length} elemento${st.xs.length===1?'':'s'}${st.ts.length?`, ${st.done} de ${st.ts.length} tareas hechas`:''}</small><span class="ar-bar"><i style="width:${st.pct}%"></i></span><span class="ar-next">${st.next?`${esc(st.next.t)}, ${dayName(st.next.day).toLowerCase()}${st.next.s!=null?' a las '+fmt(st.next.s):''}`:'Nada pendiente'}</span></button>`}).join('')}</div>
-  <div class="ar-new"><div class="sec-h"><h2>${A.length?'Nueva área':'Crea tu primera área'}</h2></div><div class="inrow"><input data-newarea placeholder="Matemáticas, Mudanza, Mi web…" autocomplete="off" aria-label="Nombre del área nueva"><button data-act="addarea">Crear</button></div><p class="hint">Todo lo que lleve ese nombre o sus palabras clave entra solo, también lo que ya tenías.</p></div>`}
+  <div class="ar-new"><div class="sec-h"><h2>${A.length?'Nueva área':'Crea tu primera área'}</h2></div><div class="inrow"><input data-newarea placeholder="Ej.: Matemáticas" autocomplete="off" aria-label="Nombre del área nueva"><button data-act="addarea">Crear</button></div><p class="hint">Todo lo que lleve ese nombre o sus palabras clave entra solo, también lo que ya tenías.</p></div>`}
  const n1=v=>(Math.round(v*10)/10).toLocaleString('es-ES',{maximumFractionDigits:1});
  const num=v=>{const x=parseFloat(String(v??'').replace(',','.'));return isNaN(x)?null:x};
  const ago=t=>{const m=Math.round((Date.now()-(t||0))/6e4);return m<1?'ahora':m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:m<2880?'ayer':`hace ${Math.round(m/1440)} días`};
@@ -493,7 +493,7 @@ function createApp(host,opts={}){
   const draw=()=>{gs.forEach((g,i)=>g.setAttribute('transform',`translate(${P[i][0].toFixed(1)} ${P[i][1].toFixed(1)})`));E.forEach(([p,q],k)=>{const a=P[ix.get(p)],b=P[ix.get(q)];if(!a||!b)return;const l=lines[k];l.setAttribute('x1',a[0].toFixed(1));l.setAttribute('y1',a[1].toFixed(1));l.setAttribute('x2',b[0].toFixed(1));l.setAttribute('y2',b[1].toFixed(1))})};
   const W=box.clientWidth,H=box.clientHeight;
   // nunca se acerca más de tamaño real: con pocas cosas el mapa queda tranquilo en el centro, no gigante
-  const fit=()=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;P.forEach(([x,y],i)=>{const w=SMALL.has(N[i].k)?20:N[i].lb.length*3.6;x0=Math.min(x0,x-w);x1=Math.max(x1,x+w);y0=Math.min(y0,y-N[i].r-6);y1=Math.max(y1,y+N[i].r+20)});const k=Math.max(W<520?.85:.3,Math.min(1,(W-64)/(x1-x0),(H-64)/(y1-y0)));return{k,x:W/2-(x0+x1)/2*k,y:H/2-(y0+y1)/2*k}};
+  const fit=()=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;P.forEach(([x,y],i)=>{const w=SMALL.has(N[i].k)?20:N[i].lb.length*3.6;x0=Math.min(x0,x-w);x1=Math.max(x1,x+w);y0=Math.min(y0,y-N[i].r-6);y1=Math.max(y1,y+N[i].r+20)});const k=Math.max(W<520?.7:.3,Math.min(1,(W-64)/(x1-x0),(H-64)/(y1-y0)));return{k,x:W/2-(x0+x1)/2*k,y:H/2-(y0+y1)/2*k}};
   ui.gview=ui.gview||{};let V=ui.gview[key]||fit();
   const apply=()=>{vp.setAttribute('transform',`translate(${V.x.toFixed(1)} ${V.y.toFixed(1)}) scale(${V.k.toFixed(3)})`);box.classList.toggle('zin',V.k>=1.35);ui.gview[key]=V};
   const zoomAt=(f,cx,cy)=>{const k=Math.max(.3,Math.min(3,V.k*f));V={k,x:cx-(cx-V.x)*k/V.k,y:cy-(cy-V.y)*k/V.k};apply()};
