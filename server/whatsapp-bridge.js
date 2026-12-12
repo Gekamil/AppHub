@@ -531,7 +531,7 @@ const aiAllowed = (req) => {
   if (aiHits.size > 5000) aiHits.clear()
   const l = (aiHits.get(ip) || []).filter((t) => now - t < 6e5)
   l.push(now); aiHits.set(ip, l)
-  return l.length <= 60
+  return l.length <= 150 // un documento largo se lee en varias peticiones
 }
 
 const FIREBASE_CONFIG = {
@@ -1282,7 +1282,7 @@ async function callGroqWithFallback(payload) {
             return { choices: [{ message: { content: JSON.stringify({ reply: raw, actions }) } }], model }
           }
         } catch (recErr) {}
-        throw new Error(`Groq error (${res.status}): ${errBody}`)
+        throw Object.assign(new Error(`Groq error (${res.status}): ${errBody}`), { status: res.status })
       }
 
       const result = await res.json()
@@ -2867,7 +2867,7 @@ function handleBaileysRoute(req, res, pathname, parsedUrl) {
         send(200, { success: true, content: m.content || '', tool_calls: m.tool_calls || [], model: r.model })
       } catch (err) {
         console.warn('[IA]:', err.message)
-        send(err.wait ? 503 : 502, { success: false, error: 'La IA no responde', wait: err.wait })
+        send(err.wait ? 503 : err.status === 413 ? 413 : 502, { success: false, error: 'La IA no responde', wait: err.wait })
       }
     })
     return true

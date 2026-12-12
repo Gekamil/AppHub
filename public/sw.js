@@ -1,5 +1,5 @@
 // Service Worker de AppHub para funcionamiento offline y actualizaciones automáticas (OTA)
-const CACHE_NAME = 'apphub-cache-v58'
+const CACHE_NAME = 'apphub-cache-v59'
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -51,7 +51,7 @@ self.addEventListener('fetch', (event) => {
 
   // Lo que nunca cambia (archivos con huella y tipografía) sale de la copia guardada: abre sin esperar a la red
   if ((url.origin === location.origin && url.pathname.startsWith('/assets/')) || /^fonts\.g/.test(url.hostname)) {
-    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+    event.respondWith(caches.match(req, { ignoreVary: true }).then((hit) => hit || fetch(req).then((res) => {
       if (res.status === 200) { const copy = res.clone(); event.waitUntil(caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {})) }
       return res
     })))
@@ -69,7 +69,7 @@ self.addEventListener('fetch', (event) => {
       return networkResponse
     })
     .catch(() => {
-      return caches.match(req).then((cachedResponse) => {
+      return caches.match(req, { ignoreVary: true }).then((cachedResponse) => {
         if (cachedResponse) return cachedResponse
         if (req.mode === 'navigate') {
           return caches.match('/')

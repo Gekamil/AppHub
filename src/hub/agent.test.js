@@ -55,7 +55,15 @@ test('no deja decir que algo está hecho si no se ha hecho', async () => {
   let q = [lie, call, { content: 'Hecho.' }], n = 0
   assert.equal(await runAgent({ ask: async () => q.shift(), run: () => ++n, messages: [] }), 'Hecho.'); assert.equal(n, 1)
   const gone = { content: 'No encuentro ninguna tarea de ensayo' }; q = [gone, call, gone]; n = 0; assert.equal(await runAgent({ ask: async () => q.shift(), run: () => ++n, messages: [] }), gone.content); assert.equal(n, 1)
+  q = [null, { content: 'vale' }]; const sizes = []; assert.equal(await runAgent({ ask: async (b) => { sizes.push(b.messages.reduce((t, m) => t + m.content.length, 0)); const r = q.shift(); if (!r) throw new Error('grande'); return r }, run: () => {}, messages: [{ role: 'system', content: 's'.repeat(3000) }, { role: 'user', content: 'x'.repeat(40000) }] }), 'vale'); assert.ok(sizes[0] <= 16100 && sizes[1] <= 8100, sizes.join())
   q = [lie, lie]; assert.match(await runAgent({ ask: async () => q.shift(), run: () => {}, messages: [] }), /no se ha cambiado nada/)
+})
+test('varios archivos: un apunte por cada uno, en su asignatura y sin repetirse', () => {
+  const c = ctx(), T = makeTools(c); c.files = () => [{ id: 'f1', n: 'Tema 1.pdf' }, { id: 'f2', n: 'Tema 2.pdf' }]
+  const r = T.run('guardar_archivo', { area: 'redes' }), N = c.S.areas[0].notes
+  assert.deepEqual(r.todo.map((x) => x.f.id), ['f1', 'f2']); assert.equal(N.length, 2); assert.equal(N.find((x) => x.id === 'n1').b, 'capas'); assert.equal(N.find((x) => x.id === 'n1').files.length, 1)
+  N.forEach((x) => (x.b = 'ya escrito')); assert.deepEqual(T.run('guardar_archivo', { area: 'redes' }).todo, []); assert.equal(N[0].files.length, 1)
+  T.run('guardar_archivo', { area: 'Biología', apunte: 'Todo junto' }); assert.deepEqual([c.S.areas[1].n, c.S.areas[1].notes.length, c.S.areas[1].notes[0].files.length], ['Biología', 1, 2])
 })
 test('buscar no se atasca con «del» ni con plurales', () => {
   const c = ctx([ev(1, '2026-12-17', 9, 'Entregar ensayo')]), T = makeTools(c)

@@ -41,7 +41,8 @@ const SPEC = [
   ['olvidar', 'Borra un recuerdo.', { id: 's!' }],
   ['rutina', 'Programa algo que harás cada día o ciertos días a una hora, o quita una rutina con su id.', { instruccion: 's qué harás, en segunda persona', hora: 's HH:MM', dias_semana: 'n[]', quitar_id: 's' }],
   ['ajustes', 'Cambia ajustes de la app.', { tema: 's claro, oscuro o sistema', resumen_manana: 'b', hora_resumen: 'n', avisos_cada_horas: 'n 0 los apaga', pausar_dias: 'n', letra: 's Lexend, Inter, Plus Jakarta Sans, DM Sans, Atkinson Hyperlegible o Sistema', color: 's tinta, violeta, azul, verde o rosa', aviso_atrasadas: 'b', alarma_sonido: 'b', secciones_ocultas: 's de la barra: hoy, calendario, áreas, noticias o ninguna' }],
-  ['guardar_archivo', 'Guarda en un apunte los archivos adjuntos del último mensaje.', { area: 's!', apunte: 's título' }],
+  ['guardar_archivo', 'Guarda los archivos adjuntos en apuntes de un área, uno por archivo, y escribe dentro los apuntes de su contenido.', { area: 's!', apunte: 's título, solo si van todos juntos en uno', solo_archivo: 'b sin escribir su contenido' }],
+  ['leer_archivo', 'Lee por partes un archivo adjunto o guardado en un apunte.', { archivo: 's! nombre', parte: 'n desde 1' }],
 ]
 export const DEFS = SPEC.map(([name, description, p]) => ({ type: 'function', function: { name, description, parameters: schema(p) } }))
 const MUT = new Set(['crear', 'editar', 'borrar', 'borrar_apunte', 'organizar', 'crear_area', 'editar_area', 'rol', 'calendario', 'escribir_apunte', 'poner_nota', 'preparar_examen', 'guardar_archivo'])
@@ -252,10 +253,18 @@ export function makeTools(c) {
     },
     ajustes(a) { const l = c.settings(a); return { o: l.length ? 'Cambiado: ' + l.join(', ') : 'Nada que cambiar.', log: l.length ? 'Ajustes: ' + l.join(', ') : '' } },
     guardar_archivo(a) {
-      const F = c.files(), z = area(a.area); if (!F.length) return { o: 'No hay archivos adjuntos en el último mensaje.' }; if (!z) return noArea(a.area)
-      let n = (z.notes || []).find((q) => norm(q.t) === norm(a.apunte || F[0].n)); if (!n) { n = { id: 'n' + c.uid(), t: a.apunte || F[0].n.replace(/\.\w+$/, ''), b: '', items: [], links: [], conn: [], ai: 1 }; z.notes = [n, ...(z.notes || [])] }
-      n.files = [...(n.files || []), ...F.filter((f) => !(n.files || []).some((q) => q.id === f.id))]; n.at = Date.now()
-      return { o: `Guardado en "${n.t}" de ${z.n}.`, note: [z.id, n.id], log: 'Archivo guardado en ' + n.t }
+      const F = c.files(); if (!F.length) return { o: 'No hay archivos adjuntos en los últimos mensajes.' }
+      const z = areaFor(a.area, a.apunte || ''); if (!z) return noArea(a.area)
+      const todo = [], used = new Set()
+      for (const f of F) {
+        const t = String(a.apunte || f.n.replace(/\.\w+$/, '')).slice(0, 120)
+        let n = (z.notes || []).find((q) => norm(q.t || '') === norm(t)); if (!n) { n = { id: 'n' + c.uid(), t, b: '', items: [], links: [], conn: [], ai: 1 }; z.notes = [n, ...(z.notes || [])] }
+        const had = (n.files || []).some((q) => q.id === f.id)
+        if (!had) n.files = [...(n.files || []), f]
+        if (!a.solo_archivo && (!had || !String(n.b || '').trim())) todo.push({ n: n.id, f })
+        n.at = Date.now(); used.add(n)
+      }
+      return { o: `Guardado en ${z.n}: ${[...used].map((n) => `apunte ${n.id} "${n.t}"`).join(', ')}.`, notes: [...used].map((n) => [z.id, n.id]), todo, log: `${F.length === 1 ? 'Archivo guardado' : F.length + ' archivos guardados'} en ${z.n}` }
     },
   }
   // lo que pide permiso: qué regla lo permitiría siempre y qué se le enseña al usuario
@@ -273,7 +282,7 @@ export function makeTools(c) {
 }
 
 // qué está haciendo, para enseñarlo mientras trabaja
-export const doing = (name, a = {}) => ({ buscar: `Buscando «${a.texto || ''}»`, ver_dias: 'Mirando tu calendario', huecos: 'Buscando huecos libres', crear: 'Apuntándolo', editar: 'Haciendo los cambios', borrar: 'Preparando lo que hay que eliminar', organizar: 'Organizando tu día', ver_areas: 'Mirando tus asignaturas', leer_apunte: 'Leyendo tu apunte', escribir_apunte: 'Escribiendo el apunte', preparar_examen: 'Preparando el examen', noticias: 'Leyendo las noticias' })[name] || 'Trabajando en ello'
+export const doing = (name, a = {}) => ({ buscar: `Buscando «${a.texto || ''}»`, ver_dias: 'Mirando tu calendario', huecos: 'Buscando huecos libres', crear: 'Apuntándolo', editar: 'Haciendo los cambios', borrar: 'Preparando lo que hay que eliminar', organizar: 'Organizando tu día', ver_areas: 'Mirando tus asignaturas', leer_apunte: 'Leyendo tu apunte', escribir_apunte: 'Escribiendo el apunte', preparar_examen: 'Preparando el examen', guardar_archivo: 'Guardando los archivos', leer_archivo: `Leyendo ${a.archivo || 'el archivo'}`, noticias: 'Leyendo las noticias' })[name] || 'Trabajando en ello'
 
 /* ---------- lo que Hub cuenta sin que se lo pidas (sin IA: llega siempre, también sin conexión) ---------- */
 const inDays = (c, k) => Math.round((FK(k) - FK(c.TK)) / 864e5)
@@ -312,12 +321,20 @@ const strip = (s) => String(s || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''
 const DID = 'apuntad|cread|guardad|movid|cambiad|eliminad|borrad|añadid|anotad|programad|completad|colocad|actualizad|preparad|organizad|escrit|renombrad|marcad'
 export const claims = (t) => new RegExp(`\\b(he|te he|ya he|lo he|la he|los he|las he) (ya )?(${DID})o\\b|\\b(he|ya está|queda|quedan|está|están) (hecho|${DID.replaceAll('|', '[oa]s?|')}[oa]s?)\\b|^\\W*(listo\\b[^]*\\b(${DID})[oa]s?|hecho|apuntado|creado|guardado|anotado|eliminado|movido)\\b|(^|[.!:] |[-•*] )\\W*((un|una|el|la|los|las|tu|tus|nuevo|nueva) )?(eventos?|tareas?|citas?|repasos?|apuntes?|[áa]reas?|notas?|ex[áa]men(es)?|rutinas?|recordatorios?|clases?|rol(es)?|calendarios?) (nuev[oa]s? )?(${DID.replace('programad|', '')})[oa]s?\\b|\\[(hecho|pediste)`, 'im').test(t)
 const ACTS = new Set([...MUT, 'recordar', 'olvidar', 'rutina', 'ajustes', 'deshacer', 'abrir'])
+// Una petición demasiado grande la rechazan todos los modelos: se recorta lo leído hace más rato y, si no basta, lo más largo
+export function fit(msgs, max) {
+  const over = () => msgs.reduce((n, m) => n + (m.content || '').length, 0) - max
+  const cut = (m, to) => { if (m.content.length > to + 80) m.content = m.content.slice(0, to) + '\n… (recortado)' }
+  for (const m of msgs.filter((m) => m.role === 'tool').slice(0, -1)) { if (over() <= 0) return; cut(m, 300) }
+  for (const m of msgs.filter((m) => m.role !== 'system').sort((a, b) => (b.content || '').length - (a.content || '').length)) { const o = over(); if (o <= 0) return; if (m.content) cut(m, Math.max(400, m.content.length - o - 20)) }
+}
 // bucle del agente. ask(cuerpo) → {content, tool_calls}; run(nombre, args) → texto para la IA
 export async function runAgent({ ask, run, messages, onStep = () => {}, signal, max = 8, acted = false }) {
-  const msgs = [...messages]
+  const msgs = messages.map((m) => ({ ...m }))
+  const send = async (b) => { fit(msgs, 16000); try { return await ask(b) } catch (e) { if (e.message !== 'grande') throw e; fit(msgs, 8000); return ask(b) } }
   let warned = false, looked = false
   for (let i = 0; i < max; i++) {
-    const r = await ask({ messages: msgs, ...(i < max - 1 ? { tools: DEFS } : {}), max_tokens: 1800, temperature: 0.2 })
+    const r = await send({ messages: msgs, ...(i < max - 1 ? { tools: DEFS } : {}), max_tokens: 1800, temperature: 0.2 })
     if (signal?.aborted) throw new Error('stop')
     const calls = r.tool_calls || []
     if (!calls.length) {
