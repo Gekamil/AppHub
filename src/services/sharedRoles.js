@@ -1,5 +1,4 @@
 // Servicio de Roles y Clasificaciones Personalizadas Compartidas (Memoria Compartida entre Auto-Organizer y Calendario)
-import { syncRolesToCloud } from './firebase.js'
 
 const STORAGE_KEY = 'app_shared_roles'
 
@@ -109,7 +108,6 @@ export function saveSharedRoles(roles) {
     window.dispatchEvent(new CustomEvent('shared_roles_updated', { detail: roles }))
     // Sincronizar roles en la nube de forma asíncrona
     try {
-      syncRolesToCloud(roles).catch(() => {})
     } catch (e) {}
   } catch (e) {
     console.warn('Error saving shared roles to localStorage:', e)

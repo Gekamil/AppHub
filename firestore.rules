@@ -1,0 +1,48 @@
+rules_version = '2';
+// Reglas de StudentHub. Se publican en la consola de Firebase: Firestore Database > Reglas.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function mail() { return request.auth.token.email.lower(); }
+
+    // El dueño de una cuenta es el usuario que quedó unido a ella. Las que aún no están unidas
+    // se abren con el correo: confirmado, o ya pasado a Firebase Auth (ahí el correo es único).
+    function owns(data) {
+      return request.auth != null && data.email == mail() && (
+        data.get('ownerUid', '') == request.auth.uid
+        || request.auth.token.email_verified
+        || (!('ownerUid' in data) && data.get('authMigrated', false))
+      );
+    }
+    // Cuenta antigua: se une a su dueño si demuestra que sabe la contraseña que tenía guardada.
+    function claims() {
+      return request.auth != null && resource.data.email == mail()
+        && !resource.data.get('authMigrated', false) && 'password' in resource.data
+        && request.resource.data.claim == resource.data.password
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claim', 'ownerUid']);
+    }
+    function isAccount(id) { return id.matches('account_.*'); }
+    function isShared(id) { return id.matches('HUB-CAL-[A-Z0-9]+-[A-Z0-9]+'); }
+
+    match /shared_calendars/{id} {
+      allow list: if false;
+      allow get: if (isAccount(id) && (resource == null || owns(resource.data))) || isShared(id);
+      allow create: if (isAccount(id) && request.auth != null
+          && id == 'account_' + mail().replace('[^a-z0-9_-]', '_')
+          && request.resource.data.email == mail()
+          && request.resource.data.ownerUid == request.auth.uid)
+        || isShared(id);
+      allow update: if (isAccount(id) && (claims()
+          || (owns(resource.data) && request.resource.data.email == mail()
+              && request.resource.data.get('ownerUid', request.auth.uid) == request.auth.uid)))
+        || isShared(id); // quien tiene el código puede ver y editar el calendario
+      allow delete: if isAccount(id) && owns(resource.data);
+
+      // fotos y archivos de los apuntes
+      match /files/{file} {
+        allow read, write: if request.auth != null
+          && get(/databases/$(database)/documents/shared_calendars/$(id)).data.ownerUid == request.auth.uid;
+      }
+    }
+  }
+}

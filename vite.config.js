@@ -455,6 +455,7 @@ export default defineConfig({
   base: '/',
   plugins: [react(), tailwindcss(), downloadMiddlewarePlugin(), icsProxyPlugin(), whatsappWebhookPlugin(), baileysBridgePlugin(), newsRssPlugin()],
   server: {
+    proxy: { '/google.firestore.v1.Firestore': 'http://127.0.0.1:8085', '/v1/projects': 'http://127.0.0.1:8085' }, // solo lo usa `vite --mode emu`
     host: true,
     allowedHosts: true,
     watch: {

@@ -1,3 +1,4 @@
+import { idToken } from './firebase'
 export const RENDER_BACKEND_URL = 'https://freestudentapphub.onrender.com'
 
 export function getApiBase() {
@@ -30,10 +31,12 @@ export function getApiBase() {
 }
 
 export const API_BASE = getApiBase()
+// WhatsApp solo responde a su dueño: cada llamada lleva la sesión
+const call = async (path, o = {}) => fetch(API_BASE + path, { ...o, headers: { ...o.headers, Authorization: `Bearer ${(await idToken()) || ''}` } })
 
 export async function getBaileysStatus() {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/status`)
+    const res = await call(`/api/baileys/status`)
     if (res.ok) {
       return await res.json()
     }
@@ -43,7 +46,7 @@ export async function getBaileysStatus() {
 
 export async function requestBaileysConnect(phoneNumber = null, forceRefresh = false) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/connect`, {
+    const res = await call(`/api/baileys/connect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phoneNumber, forceRefresh }),
@@ -57,7 +60,7 @@ export async function requestBaileysConnect(phoneNumber = null, forceRefresh = f
 
 export async function requestBaileysPairingCode(phoneNumber, forceRefresh = false) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/pairing-code`, {
+    const res = await call(`/api/baileys/pairing-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phoneNumber, forceRefresh }),
@@ -71,7 +74,7 @@ export async function requestBaileysPairingCode(phoneNumber, forceRefresh = fals
 
 export async function requestBaileysDisconnect() {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/disconnect`, { method: 'POST' })
+    const res = await call(`/api/baileys/disconnect`, { method: 'POST' })
     if (res.ok) {
       return await res.json()
     }
@@ -81,7 +84,7 @@ export async function requestBaileysDisconnect() {
 
 export async function getBaileysRecentTasks() {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/recent-tasks`)
+    const res = await call(`/api/baileys/recent-tasks`)
     if (res.ok) {
       return await res.json()
     }
@@ -91,7 +94,7 @@ export async function getBaileysRecentTasks() {
 
 export async function sendBaileysMessage({ to, text }) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/send`, {
+    const res = await call(`/api/baileys/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to, text }),
@@ -104,7 +107,7 @@ export async function sendBaileysMessage({ to, text }) {
 
 export async function syncBaileysTasks(tasks, options = {}) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/sync-tasks`, {
+    const res = await call(`/api/baileys/sync-tasks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -121,7 +124,7 @@ export async function syncBaileysTasks(tasks, options = {}) {
 
 export async function testBaileysChat(text) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/chat-test`, {
+    const res = await call(`/api/baileys/chat-test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
@@ -134,7 +137,7 @@ export async function testBaileysChat(text) {
 
 export async function triggerMidnightBriefing() {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/trigger-midnight-briefing`, {
+    const res = await call(`/api/baileys/trigger-midnight-briefing`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     })
@@ -146,7 +149,7 @@ export async function triggerMidnightBriefing() {
 
 export async function deleteBaileysTask(id) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/delete-task`, {
+    const res = await call(`/api/baileys/delete-task`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id }),
@@ -221,7 +224,7 @@ export function subscribeToBaileysLiveUpdates(onTasksUpdated, onStatusUpdated) {
 
 export async function syncBaileysCalendars(calendars) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/sync-calendars`, {
+    const res = await call(`/api/baileys/sync-calendars`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ calendars }),
@@ -234,7 +237,7 @@ export async function syncBaileysCalendars(calendars) {
 
 export async function getBaileysBotSettings() {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/bot-settings`)
+    const res = await call(`/api/baileys/bot-settings`)
     if (res.ok) {
       return await res.json()
     }
@@ -244,7 +247,7 @@ export async function getBaileysBotSettings() {
 
 export async function saveBaileysBotSettings(settings) {
   try {
-    const res = await fetch(`${API_BASE}/api/baileys/bot-settings`, {
+    const res = await call(`/api/baileys/bot-settings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),

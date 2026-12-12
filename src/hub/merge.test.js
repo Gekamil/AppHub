@@ -1,0 +1,37 @@
+// node --test src/hub/
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { flatten, unflatten, stamp, merge } from './merge.js'
+
+const st = (tasks, prefs = {}) => flatten({ tasks, calendars: [{ id: 'c1' }, { id: 's', syncUrl: 'https://x/y.ics' }], roles: [{ id: 'R' }], prefs })
+const T = (id, title) => ({ id, title, calendarId: 'c1' })
+const titles = (f) => unflatten(f).tasks.map((t) => t.title).sort()
+
+test('dos dispositivos cambian cosas distintas: se conservan las dos', () => {
+  const base = st([T(1, 'a'), T(2, 'b')]), A = st([T(1, 'a1'), T(2, 'b')]), B = st([T(1, 'a'), T(2, 'b2'), T(3, 'c')])
+  const r = merge(A, stamp(base, A, {}, 100), B, stamp(base, B, {}, 200), 300)
+  assert.deepEqual(titles(r.flat), ['a1', 'b2', 'c'])
+  assert.ok(r.toLocal && r.toRemote)
+})
+test('un borrado se respeta, y una nube vacía sin marcas no borra nada', () => {
+  const base = st([T(1, 'a'), T(2, 'b')]), m = stamp(new Map(), base, {}, 50), A = st([T(1, 'a')])
+  assert.deepEqual(titles(merge(base, m, A, stamp(base, A, m, 100), 200).flat), ['a'])
+  assert.deepEqual(titles(merge(base, m, st([]), m, 200).flat), ['a', 'b'])
+  assert.deepEqual(titles(merge(base, {}, new Map(), {}, 200).flat), ['a', 'b'])
+})
+test('el último cambio de la misma tarea gana en los dos sentidos', () => {
+  const base = st([T(1, 'a')]), A = st([T(1, 'x')]), B = st([T(1, 'y')]), ma = stamp(base, A, {}, 100), mb = stamp(base, B, {}, 200)
+  assert.deepEqual(titles(merge(A, ma, B, mb, 300).flat), ['y'])
+  assert.deepEqual(titles(merge(B, mb, A, ma, 300).flat), ['y'])
+})
+test('apuntes de un área editados en dos sitios', () => {
+  const ar = (notes) => ({ areas: [{ id: 'm', n: 'Mates', notes }] })
+  const base = st([], ar([{ id: 1, t: 'uno' }])), A = st([], ar([{ id: 1, t: 'uno!' }])), B = st([], ar([{ id: 1, t: 'uno' }, { id: 2, t: 'dos' }]))
+  const r = unflatten(merge(A, stamp(base, A, {}, 100), B, stamp(base, B, {}, 200), 300).flat)
+  assert.deepEqual(r.prefs.areas[0].notes.map((n) => n.t).sort(), ['dos', 'uno!'])
+})
+test('lo suscrito no se sube y el orden de campos no cuenta como cambio', () => {
+  assert.ok(!st([{ id: 9, calendarId: 's' }]).has('t:9'))
+  const a = new Map([['t:1', { a: 1, b: 2 }]]), b = new Map([['t:1', { b: 2, a: 1 }]]), r = merge(a, { 't:1': 5 }, b, { 't:1': 5 })
+  assert.ok(!r.toLocal && !r.toRemote)
+})

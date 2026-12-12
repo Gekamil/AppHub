@@ -1,10 +1,10 @@
 // Motor de la interfaz de StudentHub (portado de design/remix.html).
 // La vista se dibuja con plantillas y delegación de eventos; los datos viven en ./store.js.
-import { pad, K, FK, fmt, uid, norm, HUES, HUE_KEYS, rk, loadState, persist, resetSync, flushSync, resync, exportData, importData, watchCloud, autoBackup, listBackups, applyRemote, toOld, fromOld, calToOld } from './store'
-import { logoutUser, deleteAccount, updateUserProfileData } from '../services/firebase'
+import { pad, K, FK, fmt, uid, norm, HUES, HUE_KEYS, rk, loadState, persist, resetSync, flushSync, resync, exportData, importData, watchCloud, autoBackup, listBackups, applyRemote, toOld, fromOld, calToOld, receiveShared } from './store'
+import { logoutUser, deleteAccount, updateUserProfileData, watchCloudDoc } from '../services/firebase'
 import { chatWithAICopilot, applyAIActions } from '../services/aiOrganizer'
 import { getDailyNews, recordSwipe } from '../services/newsService'
-import { generateShareCode, fetchSharedCalendar, normalizeShareCode, subscribeToSharedCalendar, markSeen } from '../services/sharedCalendarService'
+import { generateShareCode, fetchSharedCalendar, normalizeShareCode } from '../services/sharedCalendarService'
 import { API_BASE, getBaileysStatus, requestBaileysPairingCode, requestBaileysDisconnect, triggerMidnightBriefing } from '../services/baileysBridge'
 
 /* ================= utilidades ================= */
@@ -32,7 +32,7 @@ export function packWeekTiles(evs){
 }
 
 /* ================= estado ================= */
-let S=null,USER=null,UNDO=null,NEWS=[],NEWS_STATE='loading';
+let S=null,USER=null,UNDO=null,SYNC='ok',NEWS=[],NEWS_STATE='loading';
 const APPS=[];let ACTIVE=null;
 const save=()=>persist(S,USER);
 const snap=()=>{UNDO=JSON.stringify(S)};
@@ -175,12 +175,10 @@ function createApp(host,opts={}){
  const sharedSubs=new Map();
  // dueño y quien se unió escuchan el mismo documento: lo que añade uno le llega al otro
  function watchShared(){S.cals.filter(c=>(c.ty==='shared'||c.ty==='own')&&c.code&&!sharedSubs.has(c.code)).forEach(c=>{
-  const un=subscribeToSharedCalendar(c.code,(calData,events)=>{if(!Array.isArray(events))return;const cal=S.cals.find(z=>z.code===c.code&&(z.ty==='shared'||z.ty==='own'));if(!cal)return;
-   const next=events.map(ev=>({...fromOld(ev,(S.roles[0]||NO_ROLE).id),cal:cal.id})),cur=S.items.filter(x=>sameId(x.cal,cal.id));
-   markSeen(c.code,next.map(toOld));/* lo recibido no se reenvía */if(JSON.stringify(next.map(toOld))===JSON.stringify(cur.map(toOld)))return;S.items=S.items.filter(x=>!sameId(x.cal,cal.id)).concat(next);commit()});
+  const un=watchCloudDoc(c.code,d=>{const cal=S.cals.find(z=>z.code===c.code&&z.ty!=='sub');if(cal&&receiveShared(S,cal,d)){UNDO=null;commit()}});
   sharedSubs.set(c.code,un)})}
  // suscripciones .ics: se vuelven a descargar si tienen más de 6 horas
- function refreshSubs(){S.cals.filter(c=>c.ty==='sub'&&c.url&&Date.now()-(c.synced||0)>216e5).forEach(c=>{fetchICS(c.url).then(evs=>{S.items=S.items.filter(x=>!sameId(x.cal,c.id)).concat(impKeep(evs,c.skip).map(it=>fromICS(it,c.id)));c.synced=Date.now();commit()}).catch(()=>{})})}
+ function refreshSubs(){S.cals.filter(c=>c.ty==='sub'&&c.url&&(Date.now()-(c.synced||0)>216e5||!S.items.some(x=>sameId(x.cal,c.id)))).forEach(c=>{fetchICS(c.url).then(evs=>{S.items=S.items.filter(x=>!sameId(x.cal,c.id)).concat(impKeep(evs,c.skip).map(it=>fromICS(it,c.id)));c.synced=Date.now();commit()}).catch(()=>{})})}
  // avisos antes de cada evento (con la app abierta o instalada)
  const notified=new Set();
  timers.push(setInterval(()=>{if(!S.notif.before||!('Notification' in window)||Notification.permission!=='granted')return;const n=new Date(),now=n.getHours()+n.getMinutes()/60,k=K(n);
@@ -574,7 +572,7 @@ function createApp(host,opts={}){
   <div class="rh">Temas<button class="txtb" style="height:30px" data-act="personalize">Editar</button></div>
   ${[['para','Para ti'],['saved','Guardadas'],...[...new Set([...S.topics,...(['para','saved'].includes(ui.newsTab)?[]:[ui.newsTab])])].filter(c=>NEWS.some(n=>n.c===c)).map(c=>[c,c])].map(([k,l])=>`<button class="rrow ${ui.newsTab===k?'on':''}" data-act="ntab" data-v="${esc(k)}"><i style="background:${k==='para'?'var(--p)':k==='saved'?'var(--onv)':'var(--olv)'}"></i><span class="nm">${esc(l)}</span></button>`).join('')}
   </div></div>
-  <button class="me" data-act="settings"><span class="avatar">${initials()}</span><div><b>${esc(userName())}</b><span style="${isGuest()?'color:var(--onv)':''}">${isGuest()?'Sin cuenta':'Sincronizado'}</span></div></button></nav>`}
+  <button class="me" data-act="settings"><span class="avatar">${initials()}</span><div><b>${esc(userName())}</b><span style="${isGuest()||SYNC!=='ok'?'color:var(--onv)':''}">${isGuest()?'Sin cuenta':SYNC==='ok'?'Sincronizado':'Sin sincronizar'}</span></div></button></nav>`}
  // apartados de la barra izquierda (y de la de abajo en el móvil); se pueden quitar en Apariencia
  const DESTS=[['hoy','Hoy','today'],['cal','Calendario','cal'],['areas','Áreas','area'],['news','Noticias','news']],navOn=()=>DESTS.filter(d=>!(S.navOff||[]).includes(d[0]));
  function bnav(){return `<nav class="bnav" aria-label="Navegación">${navOn().map(([k,l,i])=>`<button class="ni ${ui.view===k?'on':''}" data-act="view" data-v="${k}"><span class="nic">${ic(i)}</span><span>${l}</span></button>`).join('')}<button class="ni" data-act="settings"><span class="nic">${ic('user')}</span><span>Tú</span></button></nav>
@@ -619,7 +617,7 @@ function createApp(host,opts={}){
 
  /* ---------- snack ---------- */
  const snackOut=s=>{if(!s||s.classList.contains('out'))return;s.classList.add('out');setTimeout(()=>s.remove(),260)};
- let snackT;function snack(msg,undoable){snackOut(layer.querySelector('.snack:not(.out)'));const s=document.createElement('div');s.className='snack';s.setAttribute('role','status');s.innerHTML=`<span>${msg}</span>${undoable?'<button data-act="undo">Deshacer</button>':''}`;layer.appendChild(s);clearTimeout(snackT);snackT=setTimeout(()=>snackOut(s),4200)}
+ let snackT;function snack(msg,undoable,btn=''){snackOut(layer.querySelector('.snack:not(.out)'));const s=document.createElement('div');s.className='snack';s.setAttribute('role','status');s.innerHTML=`<span>${msg}</span>${undoable?'<button data-act="undo">Deshacer</button>':btn}`;layer.appendChild(s);clearTimeout(snackT);snackT=setTimeout(()=>snackOut(s),btn?12000:4200)}
  const buzz=()=>navigator.vibrate&&navigator.userActivation?.hasBeenActive!==false&&navigator.vibrate(8);
 
  /* ---------- capas ---------- */
@@ -797,7 +795,7 @@ function createApp(host,opts={}){
  const swatches=(act,cur)=>`<div class="swatches">${HUE_KEYS.map(h=>`<button class="swatch ${cur===h?'on':''}" style="--c:${HUES[h][0]}" data-act="${act}" data-v="${h}" aria-label="Color ${h}">${TICK}</button>`).join('')}</div>`;
  function page(id){
   if(id==='root'){const guest=isGuest(),nm=guest?'Sin cuenta':(USER.displayName||USER.email);
-   return `<button class="prof" data-act="push" data-to="acc" style="border:none;background:none;width:100%;text-align:left;color:inherit">${mark(56)}<div><b>${esc(nm)}</b><span style="${guest?'color:var(--onv)':''}">${guest?'Tus datos se guardan solo en este dispositivo':'Sincronizado en todos tus dispositivos'}</span></div></button>
+   return `<button class="prof" data-act="push" data-to="acc" style="border:none;background:none;width:100%;text-align:left;color:inherit">${mark(56)}<div><b>${esc(nm)}</b><span style="${guest?'color:var(--onv)':''}">${guest?'Tus datos se guardan solo en este dispositivo':SYNC==='login'?'Sin sincronizar: cierra sesión y vuelve a entrar':'Sincronizado en todos tus dispositivos'}</span></div></button>
    <div class="sl"><button class="sr" data-act="push" data-to="cals"><span class="si">${ic('layers',20)}</span><div class="tx"><div class="tt">Calendarios y enlaces</div><div class="ts">Importar, suscribirse y compartir</div></div><span class="sv">${S.cals.length}${ic('cr',18)}</span></button>
    <button class="sr" data-act="push" data-to="roles"><span class="si">${ic('tag',20)}</span><div class="tx"><div class="tt">Roles</div><div class="ts">Nombres, colores y palabras clave</div></div><span class="sv">${S.roles.length}${ic('cr',18)}</span></button></div>
    <div class="sl"><button class="sr" data-act="push" data-to="notif"><span class="si">${ic('bell',20)}</span><div class="tx"><div class="tt">Avisos y alarmas</div></div><span class="sv">${S.notif.before?'Activados':'Apagados'}${ic('cr',18)}</span></button>
@@ -1221,7 +1219,7 @@ function createApp(host,opts={}){
   if(lk==='t'){const b=app.querySelector('[data-act=today]');if(b)b.click();else if(ui.view==='news')go('hoy');return true}
   if(ui.view==='cal'){if(k==='ArrowLeft'||k==='ArrowRight'){app.querySelector(`[data-act=${k==='ArrowLeft'?'prev':'next'}]`)?.click();return true}const m={d:'dia',s:'semana',w:'semana',m:'mes'}[lk];if(m){app.querySelector(`[data-act=mode][data-v=${m}]`)?.click();return true}}
   return false};
- const api={key:keyNav,fresh(id){ui.fresh.add(id)},net(on){snack(on?(isGuest()?'Conexión recuperada':'Conexión recuperada. Subiendo tus cambios'):(isGuest()?'Sin conexión. Noticias y Hub no funcionarán hasta que vuelva':'Sin conexión. Tus cambios se guardan aquí y se subirán al volver'))},refresh(){render();stack.forEach(L=>{if(L.classList.contains('set'))refreshPage(L)})},refreshNews(){if(ui.view==='news'||(ui.view==='hoy'&&desk()))render()},hub:openHub,escape(){if(drag)return endDrag(true);if(layer.querySelector('.pop'))return closeMenu();if(host.classList.contains('fabopen'))return closeFab();if(stack.length)close()},newTask:()=>openForm('task'),coachOff(){layer.querySelector('.coach')?.remove()},host};
+ const api={key:keyNav,fresh(id){ui.fresh.add(id)},net(on){snack(on?(isGuest()?'Conexión recuperada':'Conexión recuperada. Subiendo tus cambios'):(isGuest()?'Sin conexión. Noticias y Hub no funcionarán hasta que vuelva':'Sin conexión. Tus cambios se guardan aquí y se subirán al volver'))},sync(st){if(st==='login')snack('Para sincronizar tus dispositivos hay que volver a entrar. Lo que tienes aquí no se pierde.',false,'<button data-act="logout">Entrar</button>');else snack('Tus datos ya no caben en la nube o en este dispositivo. Descarga una copia en Ajustes.')},subs:refreshSubs,refresh(){render();stack.forEach(L=>{if(L.classList.contains('set'))refreshPage(L)})},refreshNews(){if(ui.view==='news'||(ui.view==='hoy'&&desk()))render()},hub:openHub,escape(){if(drag)return endDrag(true);if(layer.querySelector('.pop'))return closeMenu();if(host.classList.contains('fabopen'))return closeFab();if(stack.length)close()},newTask:()=>openForm('task'),coachOff(){layer.querySelector('.coach')?.remove()},host};
  let lastW=host.clientWidth;
  const ro=new ResizeObserver(()=>{const w=host.clientWidth;if(!w||w===lastW)return;lastW=w;render()});ro.observe(host);
  api.destroy=()=>{ac.abort();ro.disconnect();timers.forEach(clearInterval);clearInterval(ft);sharedSubs.forEach(un=>{try{un()}catch(e){}})};
@@ -1232,9 +1230,10 @@ function createApp(host,opts={}){
 /* ================= montaje ================= */
 export function mountHub(host,{user,onLogout}={}){
  resetSync();USER=user;S=loadState(user);UNDO=null;paintVars();applyTheme();
- const api=createApp(host,{onLogout});
+ SYNC='ok';const api=createApp(host,{onLogout});
  autoBackup(S,user,'Al abrir la app');
- const stopCloud=watchCloud(user,patch=>{if(patch.tasks){const mine=S.items.filter(x=>calOf(x.cal)?.ty!=='sub').length;if(!patch.tasks.length&&mine){delete patch.tasks;setTimeout(()=>resync(S,USER),0)}else if(patch.tasks.length<S.items.length)autoBackup(S,user,'Antes de recibir cambios de otro dispositivo')}if(!Object.keys(patch).length)return;applyRemote(S,patch);if(patch.roles||patch.calendars)paintVars();if(patch.prefs)applyTheme();APPS.forEach(a=>a.refresh())});
+ const stopCloud=watchCloud(user,patch=>{if(patch.tasks.length<S.items.filter(x=>calOf(x.cal)?.ty!=='sub').length)autoBackup(S,user,'Antes de recibir cambios de otro dispositivo');const n=S.cals.length;UNDO=null;applyRemote(S,patch);paintVars();applyTheme();APPS.forEach(a=>{a.refresh();if(S.cals.length!==n)a.subs()});return S},
+  st=>{if(st===SYNC)return;SYNC=st;APPS.forEach(a=>{a.refresh();if(st!=='ok')a.sync(st)})});
  const onKey=e=>{if(!ACTIVE)return;const typing=e.target.matches('input,textarea,select');
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();ACTIVE.hub()}
   else if(e.key==='Escape')ACTIVE.escape();

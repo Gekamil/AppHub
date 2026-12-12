@@ -308,10 +308,8 @@ export function classifyWhatsAppNewsQuery(userText) {
 
 const AUTH_DIR = path.resolve(process.cwd(), '.whatsapp_auth')
 const TASKS_FILE = path.resolve(process.cwd(), '.whatsapp_synced_tasks.json')
-const SHARED_CALENDARS_FILE = path.resolve(process.cwd(), '.whatsapp_shared_calendars.json')
 const BOT_SETTINGS_FILE = path.resolve(process.cwd(), '.whatsapp_bot_settings.json')
 const USER_CALENDARS_FILE = path.resolve(process.cwd(), '.whatsapp_user_calendars.json')
-const CLOUD_ACCOUNTS_FILE = path.resolve(process.cwd(), '.cloud_accounts_store.json')
 
 export const DEFAULT_USER_CALENDARS = [
   { id: 'cal-default', name: 'Personal & General', color: '#3b82f6', keywords: ['personal', 'general', 'casa', 'compra', 'quedada', 'cena', 'amigos'] },
@@ -518,96 +516,33 @@ ${rulesList || 'Ninguna regla personalizada.'}
 _(Puedes decirle: "quiero que el deporte vaya a Salud & Deporte" para crear nuevas reglas)_`
 }
 
-function loadSharedCalendarsStore() {
+// Quién llama: comprueba el token de Firebase Auth con las claves públicas de Google (sin dependencias)
+let googleKeys = { at: 0, map: {} }
+export async function verifyIdToken(token) {
   try {
-    if (fs.existsSync(SHARED_CALENDARS_FILE)) {
-      return JSON.parse(fs.readFileSync(SHARED_CALENDARS_FILE, 'utf-8')) || {}
-    }
-  } catch (e) {}
-  return {}
+    const [h, p, sig] = String(token || '').split('.')
+    const head = JSON.parse(Buffer.from(h, 'base64url')), c = JSON.parse(Buffer.from(p, 'base64url')), now = Date.now() / 1000
+    if (head.alg !== 'RS256' || c.aud !== FIREBASE_CONFIG.projectId || c.iss !== `https://securetoken.google.com/${FIREBASE_CONFIG.projectId}` || !c.sub || !(c.exp > now) || !(c.iat < now + 60)) return null
+    if (Date.now() - googleKeys.at > 36e5) googleKeys = { at: Date.now(), map: await (await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com')).json() }
+    const key = googleKeys.map[head.kid]
+    return key && crypto.verify('RSA-SHA256', Buffer.from(h + '.' + p), key, Buffer.from(sig, 'base64url')) ? c : null
+  } catch (e) { return null }
 }
-
-function saveSharedCalendarsStore(store) {
-  try {
-    fs.writeFileSync(SHARED_CALENDARS_FILE, JSON.stringify(store, null, 2), 'utf-8')
-  } catch (e) {}
+// WhatsApp es de una sola persona: WA_OWNER_EMAIL en Render. Sin esa variable, estas rutas están cerradas.
+const isWaOwner = async (req) => {
+  const owner = (process.env.WA_OWNER_EMAIL || '').trim().toLowerCase()
+  if (!owner) return false
+  const c = await verifyIdToken((req.headers.authorization || '').replace(/^Bearer /, ''))
+  return c?.email?.toLowerCase() === owner && (c.email_verified || c.sub === process.env.WA_OWNER_UID)
 }
-
-let sharedCalendarsMap = loadSharedCalendarsStore()
-
-function loadCloudAccountsStore() {
-  try {
-    if (fs.existsSync(CLOUD_ACCOUNTS_FILE)) {
-      return JSON.parse(fs.readFileSync(CLOUD_ACCOUNTS_FILE, 'utf-8')) || {}
-    }
-  } catch (e) {}
-  return {}
-}
-
-function saveCloudAccountsStore(store) {
-  try {
-    fs.writeFileSync(CLOUD_ACCOUNTS_FILE, JSON.stringify(store, null, 2), 'utf-8')
-  } catch (e) {}
-}
-
-let cloudAccountsMap = loadCloudAccountsStore()
-const userCloudSseClients = new Map() // cleanEmail -> Set<res>
-const recoveryCodesMap = new Map() // cleanEmail -> { code, expiresAt, attempts }
-
-async function sendRecoveryEmail(toEmail, code) {
-  const subject = 'Código para recuperar tu cuenta en StudentHub'
-  const text = `Tu código de verificación de StudentHub es: ${code}\nCaduca en 15 minutos.`
-  const html = `<div style="font-family:sans-serif;max-width:440px;margin:0 auto;padding:20px"><h2>Recuperar cuenta en StudentHub</h2><p>Usa este código de 6 dígitos para cambiar tu contraseña (caduca en 15 minutos):</p><p style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 18px;background:#f3f1ff;border-radius:12px;text-align:center">${code}</p><p style="color:#666;font-size:13px">Si no has pedido recuperar tu contraseña, ignora este mensaje.</p></div>`
-
-  if (process.env.RESEND_API_KEY) {
-    try {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: process.env.EMAIL_FROM || 'StudentHub <onboarding@resend.dev>', to: [toEmail], subject, html, text }),
-      })
-      if (r.ok) return { sent: true, provider: 'resend' }
-    } catch (e) {}
-  }
-
-  if (process.env.BREVO_API_KEY) {
-    try {
-      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sender: { name: 'StudentHub', email: process.env.EMAIL_FROM || 'noreply@studenthub.app' },
-          to: [{ email: toEmail }],
-          subject,
-          htmlContent: html,
-          textContent: text,
-        }),
-      })
-      if (r.ok) return { sent: true, provider: 'brevo' }
-    } catch (e) {}
-  }
-
-  return { sent: false }
-}
-
-function broadcastUserCloudUpdate(cleanEmail, user) {
-  if (!cleanEmail) return
-  const clients = userCloudSseClients.get(cleanEmail)
-  if (clients && clients.size > 0) {
-    const payload = JSON.stringify({
-      type: 'user_cloud_sync',
-      user,
-      timestamp: Date.now(),
-    })
-    const msg = `data: ${payload}\n\n`
-    for (const res of clients) {
-      try {
-        res.write(msg)
-      } catch (e) {
-        clients.delete(res)
-      }
-    }
-  }
+// límite por dirección para el chat: 60 llamadas cada 10 minutos
+const aiHits = new Map()
+const aiAllowed = (req) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim(), now = Date.now()
+  if (aiHits.size > 5000) aiHits.clear()
+  const l = (aiHits.get(ip) || []).filter((t) => now - t < 6e5)
+  l.push(now); aiHits.set(ip, l)
+  return l.length <= 60
 }
 
 const FIREBASE_CONFIG = {
@@ -2621,7 +2556,7 @@ export function handleBaileysApiRoute(req, res) {
 
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
@@ -2629,58 +2564,26 @@ export function handleBaileysApiRoute(req, res) {
     return true
   }
 
-  // Proxy universal de feeds iCal / ICS (TeamUp, Google Calendar, Apple, etc.)
-  if (pathname === '/api/proxy-ics') {
-    const targetUrl = parsedUrl.searchParams.get('url')
-    if (!targetUrl) {
-      res.statusCode = 400
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'Falta el parámetro url' }))
-      return true
-    }
-
-    let fetchUrl = targetUrl.trim()
-    if (fetchUrl.startsWith('webcal://')) {
-      fetchUrl = fetchUrl.replace('webcal://', 'https://')
-    }
-
-    // Auto-conversión universal para cualquier URL de TeamUp (ej: teamup.com/ks..., teamup.com/c/ks..., ics.teamup.com...)
-    const teamupMatch = fetchUrl.match(/(?:ics\.)?teamup\.com\/(?:feed\/|c\/)?([a-zA-Z0-9_-]+)/i)
-    if (teamupMatch && !fetchUrl.endsWith('.ics') && !fetchUrl.includes('/0.ics')) {
-      const teamupKey = teamupMatch[1]
-      fetchUrl = `https://ics.teamup.com/feed/${teamupKey}/0.ics`
-    }
-
-    console.log(`[Proxy-ICS]: Descargando calendario externo desde: ${fetchUrl}`)
-
-    fetch(fetchUrl, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/calendar, text/plain, */*',
-      },
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          res.statusCode = response.status
-          res.setHeader('Content-Type', 'text/plain')
-          res.end(`Error del servidor iCal externo: ${response.status} ${response.statusText}`)
-          return
-        }
-        const text = await response.text()
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'text/calendar; charset=utf-8')
-        res.end(text)
-      })
-      .catch((err) => {
-        console.error('[Proxy-ICS Error]:', err.message)
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'text/plain')
-        res.end(`Error conectando con feed iCal: ${err.message}`)
-      })
-
+  // Las cuentas, las tareas y los calendarios compartidos viven en Firestore con sus reglas: aquí ya no hay nada de eso
+  if (/^\/api\/(user|auth|shared-calendars|proxy-ics)(\/|$)/.test(pathname)) {
+    res.statusCode = 410
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ error: 'Actualiza StudentHub para seguir sincronizando' }))
     return true
   }
+  if (pathname.startsWith('/api/baileys/')) {
+    isWaOwner(req).then((ok) => {
+      if (ok && handleBaileysRoute(req, res, pathname, parsedUrl)) return
+      res.statusCode = ok ? 404 : 403
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify({ error: ok ? 'No existe' : 'WhatsApp está en pausa' }))
+    })
+    return true
+  }
+  return handleBaileysRoute(req, res, pathname, parsedUrl)
+}
+
+function handleBaileysRoute(req, res, pathname, parsedUrl) {
 
   // Canal Server-Sent Events (SSE) para sincronización en tiempo real (<50ms)
   if (pathname === '/api/baileys/events-stream') {
@@ -2707,85 +2610,6 @@ export function handleBaileysApiRoute(req, res) {
   }
 
   // Canal SSE exclusivo o compatible para calendarios compartidos
-  if (pathname === '/api/shared-calendars/stream') {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
-      'X-Accel-Buffering': 'no',
-    })
-    res.write(': connected\n\n')
-
-    const reqCode = parsedUrl.searchParams.get('code')
-    if (reqCode && sharedCalendarsMap[reqCode]) {
-      const initial = sharedCalendarsMap[reqCode]
-      res.write(`data: ${JSON.stringify({
-        type: 'shared_calendar_updated',
-        shareCode: reqCode,
-        calendar: initial.calendar,
-        events: initial.events || [],
-        timestamp: Date.now(),
-      })}\n\n`)
-    }
-
-    sseClients.add(res)
-    req.on('close', () => {
-      sseClients.delete(res)
-    })
-    return true
-  }
-
-  // Obtener calendario compartido por código
-  if (pathname === '/api/shared-calendars/get' && req.method === 'GET') {
-    const code = parsedUrl.searchParams.get('code')
-    if (code && sharedCalendarsMap[code]) {
-      res.statusCode = 200
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify(sharedCalendarsMap[code]))
-      return true
-    }
-    res.statusCode = 404
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ error: 'Calendario no encontrado' }))
-    return true
-  }
-
-  // Sincronizar y publicar calendario compartido
-  if (pathname === '/api/shared-calendars/sync' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => {
-      body += chunk
-    })
-    req.on('end', () => {
-      try {
-        const { shareCode, calendar, events } = JSON.parse(body)
-        if (!shareCode) {
-          res.statusCode = 400
-          res.end(JSON.stringify({ error: 'Falta shareCode' }))
-          return
-        }
-        const record = {
-          shareCode,
-          calendar,
-          events: Array.isArray(events) ? events : [],
-          updatedAt: Date.now(),
-        }
-        sharedCalendarsMap[shareCode] = record
-        saveSharedCalendarsStore(sharedCalendarsMap)
-        broadcastSharedCalendarUpdate(shareCode, calendar, events)
-
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: true }))
-      } catch (e) {
-        res.statusCode = 400
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
   if (pathname === '/api/ping' || pathname === '/health') {
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json')
@@ -3018,63 +2842,21 @@ export function handleBaileysApiRoute(req, res) {
   }
 
   if (pathname === '/api/ai/chat' && req.method === 'POST') {
+    const send = (code, o) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)) }
+    if (!aiAllowed(req)) { send(429, { success: false, error: 'Demasiados mensajes seguidos' }); return true }
     let body = ''
-    req.on('data', (chunk) => {
-      body += chunk
-    })
+    req.on('data', (chunk) => { body += chunk; if (body.length > 2e5) req.destroy() })
     req.on('end', async () => {
       try {
-        const { messages = [], temperature = 0.2, max_tokens = 850, jsonMode = true } = JSON.parse(body || '{}')
-        const safeMessages = Array.isArray(messages) ? [...messages] : []
-        
-        // Groq exige que la palabra 'json' aparezca en los mensajes si response_format es json_object
-        if (jsonMode) {
-          const hasJson = safeMessages.some((m) => (m.content || '').toLowerCase().includes('json'))
-          if (!hasJson) {
-            safeMessages.unshift({
-              role: 'system',
-              content: 'You are an intelligent task and productivity AI assistant. You must respond in valid JSON format.',
-            })
-          }
-        }
-
-        const payload = {
-          messages: safeMessages,
-          temperature,
-          max_tokens,
-        }
-        if (jsonMode) {
-          payload.response_format = { type: 'json_object' }
-        }
-
-        let groqRes
-        try {
-          groqRes = await callGroqWithFallback(payload)
-        } catch (callErr) {
-          // Si falló con json_object, reintentar sin forzar response_format
-          if (jsonMode) {
-            const fallbackPayload = { ...payload }
-            delete fallbackPayload.response_format
-            groqRes = await callGroqWithFallback(fallbackPayload)
-          } else {
-            throw callErr
-          }
-        }
-
-        let text = groqRes.choices?.[0]?.message?.content || ''
-        // Limpiar posibles bloques markdown ```json ... ```
-        if (jsonMode && text.includes('```')) {
-          const match = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
-          if (match) text = match[1].trim()
-        }
-
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: true, content: text, model: groqRes.model || 'groq-proxy' }))
+        const { messages = [], temperature = 0.2, max_tokens = 850, jsonMode = false, tools } = JSON.parse(body || '{}')
+        const payload = { messages: Array.isArray(messages) ? messages : [], temperature, max_tokens: Math.min(2000, +max_tokens || 850) }
+        if (jsonMode) payload.response_format = { type: 'json_object' }
+        if (Array.isArray(tools) && tools.length) { payload.tools = tools; payload.tool_choice = 'auto' }
+        const r = await callGroqWithFallback(payload), m = r.choices?.[0]?.message || {}
+        send(200, { success: true, content: m.content || '', tool_calls: m.tool_calls || [], model: r.model })
       } catch (err) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: false, error: err.message }))
+        console.warn('[IA]:', err.message)
+        send(502, { success: false, error: 'La IA no responde' })
       }
     })
     return true
@@ -3108,495 +2890,6 @@ export function handleBaileysApiRoute(req, res) {
         res.end(JSON.stringify(result))
       } catch (e) {
         res.statusCode = 400
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
-  // Canal SSE de sincronización en tiempo real por usuario (<50ms entre PC, Móvil y Web)
-  if (pathname === '/api/user/stream') {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
-      'X-Accel-Buffering': 'no',
-    })
-    res.write(': connected\n\n')
-
-    const rawEmail = parsedUrl.searchParams.get('email') || ''
-    const cleanEmail = rawEmail.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
-
-    if (cleanEmail) {
-      if (!userCloudSseClients.has(cleanEmail)) {
-        userCloudSseClients.set(cleanEmail, new Set())
-      }
-      userCloudSseClients.get(cleanEmail).add(res)
-
-      // Snapshot inmediato del usuario actual si existe
-      if (cloudAccountsMap[cleanEmail]) {
-        res.write(`data: ${JSON.stringify({
-          type: 'user_cloud_sync',
-          user: cloudAccountsMap[cleanEmail],
-          timestamp: Date.now(),
-        })}\n\n`)
-      }
-    }
-
-    req.on('close', () => {
-      if (cleanEmail && userCloudSseClients.has(cleanEmail)) {
-        userCloudSseClients.get(cleanEmail).delete(res)
-      }
-    })
-    return true
-  }
-
-  // Consulta de datos de usuario por email
-  if (pathname === '/api/user/data' && req.method === 'GET') {
-    const rawEmail = parsedUrl.searchParams.get('email') || ''
-    const cleanEmail = rawEmail.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
-    if (cleanEmail && cloudAccountsMap[cleanEmail]) {
-      res.statusCode = 200
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ success: true, user: cloudAccountsMap[cleanEmail] }))
-      return true
-    }
-    res.statusCode = 404
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ success: false, error: 'Usuario no encontrado' }))
-    return true
-  }
-
-  // Sincronización continua de datos de usuario (tareas, calendarios, notas, categorías)
-  if (pathname === '/api/user/sync' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', async () => {
-      try {
-        const payload = JSON.parse(body)
-        const email = payload.email || payload.user?.email
-        if (!email) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Falta email' }))
-          return
-        }
-        const cleanEmail = email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
-        const existing = cloudAccountsMap[cleanEmail] || {}
-
-        // Sincronizacion inteligente: permitir reemplazo completo tras borrados locales o fusion parcial (ej. bot WhatsApp)
-        let mergedTasks = existing.tasks || []
-        if (Array.isArray(payload.tasks)) {
-          const taskMap = new Map()
-          if (payload.replaceTasks !== true) {
-            mergedTasks.forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
-          }
-          payload.tasks.forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
-          mergedTasks = Array.from(taskMap.values())
-        }
-
-        let mergedCalendars = payload.calendars || existing.calendars || DEFAULT_USER_CALENDARS
-        let mergedRoles = payload.roles || payload.categories || existing.roles || existing.categories || null
-        let mergedCategories = mergedRoles
-        let mergedNotes = payload.notes || existing.notes || null
-        let mergedHubPrefs = payload.hubPrefs !== undefined ? payload.hubPrefs : (existing.hubPrefs || null)
-
-        const updatedUser = {
-          ...existing,
-          uid: existing.uid || payload.uid || `user-${Date.now()}`,
-          email: email.trim().toLowerCase(),
-          displayName: payload.displayName || existing.displayName || email.split('@')[0],
-          password: payload.password || existing.password || '123456',
-          tasks: mergedTasks,
-          calendars: mergedCalendars,
-          roles: mergedRoles,
-          categories: mergedCategories,
-          notes: mergedNotes,
-          ...(mergedHubPrefs ? { hubPrefs: mergedHubPrefs } : {}),
-          updatedAt: new Date().toISOString(),
-        }
-
-        const existingTasksJson = JSON.stringify(existing.tasks || [])
-        const mergedTasksJson = JSON.stringify(mergedTasks)
-        const existingCalsJson = JSON.stringify(existing.calendars || [])
-        const mergedCalsJson = JSON.stringify(mergedCalendars)
-        const existingRolesJson = JSON.stringify(existing.roles || existing.categories || [])
-        const mergedRolesJson = JSON.stringify(mergedRoles || [])
-        const hasChanged = existingTasksJson !== mergedTasksJson || existingCalsJson !== mergedCalsJson || existingRolesJson !== mergedRolesJson
-
-        cloudAccountsMap[cleanEmail] = updatedUser
-        saveCloudAccountsStore(cloudAccountsMap)
-
-        // Difundir actualización en tiempo real a otros dispositivos solo si los datos han cambiado efectivamente
-        if (hasChanged) {
-          broadcastUserCloudUpdate(cleanEmail, updatedUser)
-        }
-
-        // Respaldo en segundo plano a Firestore sin bloquear ni fallar si quota fue superada
-        try {
-          const db = await getBridgeFirestore()
-          if (db) {
-            const { doc, setDoc } = await import('firebase/firestore')
-            setDoc(doc(db, 'shared_calendars', `account_${cleanEmail}`), updatedUser, { merge: true }).catch(() => {})
-          }
-        } catch (e) {}
-
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: true, user: updatedUser }))
-      } catch (e) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
-  // Registro de cuenta de usuario con respaldo persistente en disco y Firestore
-  if (pathname === '/api/auth/register' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', async () => {
-      try {
-        const user = JSON.parse(body)
-        if (!user || !user.email) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Falta email' }))
-          return
-        }
-        const cleanEmail = user.email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
-        const docId = `account_${cleanEmail}`
-
-        const existing = cloudAccountsMap[cleanEmail]
-        if (existing) {
-          // Si ya existe la cuenta en el servidor, fusionar inteligentemente sin clobber
-          const taskMap = new Map()
-          ;(existing.tasks || []).forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
-          ;(user.tasks || []).forEach((t) => { if (t && t.id) taskMap.set(String(t.id), t) })
-
-          const calMap = new Map()
-          ;(existing.calendars || []).forEach((c) => { if (c && c.id) calMap.set(String(c.id), c) })
-          ;(user.calendars || []).forEach((c) => { if (c && c.id) calMap.set(String(c.id), c) })
-
-          const mergedUser = {
-            ...existing,
-            displayName: user.displayName || existing.displayName,
-            password: user.password || existing.password,
-            tasks: Array.from(taskMap.values()),
-            calendars: Array.from(calMap.values()),
-            categories: user.categories || existing.categories || null,
-            notes: user.notes || existing.notes || null,
-            updatedAt: new Date().toISOString(),
-          }
-
-          cloudAccountsMap[cleanEmail] = mergedUser
-          saveCloudAccountsStore(cloudAccountsMap)
-          broadcastUserCloudUpdate(cleanEmail, mergedUser)
-
-          try {
-            const db = await getBridgeFirestore()
-            if (db) {
-              const { doc, setDoc } = await import('firebase/firestore')
-              setDoc(doc(db, 'shared_calendars', docId), mergedUser, { merge: true }).catch(() => {})
-            }
-          } catch (e) {}
-
-          res.statusCode = 200
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ success: true, user: mergedUser }))
-          return
-        }
-
-        // Cuenta nueva
-        const newUser = {
-          uid: user.uid || `user-${Date.now()}`,
-          displayName: user.displayName || user.email.split('@')[0],
-          email: user.email.trim().toLowerCase(),
-          password: user.password || '123456',
-          tasks: Array.isArray(user.tasks) ? user.tasks : [],
-          calendars: Array.isArray(user.calendars) && user.calendars.length > 0 ? user.calendars : DEFAULT_USER_CALENDARS,
-          categories: user.categories || null,
-          notes: user.notes || null,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        }
-
-        cloudAccountsMap[cleanEmail] = newUser
-        saveCloudAccountsStore(cloudAccountsMap)
-        broadcastUserCloudUpdate(cleanEmail, newUser)
-
-        try {
-          const db = await getBridgeFirestore()
-          if (db) {
-            const { doc, setDoc } = await import('firebase/firestore')
-            setDoc(doc(db, 'shared_calendars', docId), newUser, { merge: true }).catch(() => {})
-          }
-        } catch (e) {}
-
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: true, user: newUser }))
-      } catch (e) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
-  // Inicio de sesión con soporte multidispositivo garantizado
-  if (pathname === '/api/auth/login' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', async () => {
-      try {
-        const { email, password } = JSON.parse(body)
-        if (!email) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Falta email' }))
-          return
-        }
-        const cleanEmail = email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
-        const docId = `account_${cleanEmail}`
-
-        // 1. Prioridad: Almacén en memoria y persistente del servidor
-        let targetUser = cloudAccountsMap[cleanEmail]
-
-        // 2. Si no está en memoria local del servidor, intentar recuperar desde Firestore
-        if (!targetUser) {
-          try {
-            const db = await getBridgeFirestore()
-            if (db) {
-              const { doc, getDoc } = await import('firebase/firestore')
-              const snap = await getDoc(doc(db, 'shared_calendars', docId))
-              if (snap.exists()) {
-                targetUser = snap.data()
-                cloudAccountsMap[cleanEmail] = targetUser
-                saveCloudAccountsStore(cloudAccountsMap)
-              }
-            }
-          } catch (e) {}
-        }
-
-        if (targetUser) {
-          if (password && targetUser.password && targetUser.password !== password) {
-            res.statusCode = 401
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ error: 'Contraseña incorrecta' }))
-            return
-          }
-          res.statusCode = 200
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ success: true, user: targetUser }))
-          return
-        }
-
-        res.statusCode = 404
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
-      } catch (e) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
-  // Solicitar código de recuperación de contraseña (6 dígitos, 15 min de validez)
-  if (pathname === '/api/auth/request-reset' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', async () => {
-      try {
-        const { email } = JSON.parse(body || '{}')
-        const rawEmail = (email || '').trim().toLowerCase()
-        if (!rawEmail) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Introduce un correo válido' }))
-          return
-        }
-        const cleanEmail = rawEmail.replace(/[^a-z0-9_-]/g, '_')
-        const docId = `account_${cleanEmail}`
-        let targetUser = cloudAccountsMap[cleanEmail]
-
-        if (!targetUser) {
-          try {
-            const db = await getBridgeFirestore()
-            if (db) {
-              const { doc, getDoc } = await import('firebase/firestore')
-              const snap = await getDoc(doc(db, 'shared_calendars', docId))
-              if (snap.exists()) {
-                targetUser = snap.data()
-                cloudAccountsMap[cleanEmail] = targetUser
-                saveCloudAccountsStore(cloudAccountsMap)
-              }
-            }
-          } catch (e) {}
-        }
-
-        if (!targetUser) {
-          res.statusCode = 404
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
-          return
-        }
-
-        const code = String(crypto.randomInt(100000, 1000000))
-        const pending = { code, expiresAt: Date.now() + 15 * 60 * 1000, attempts: 0 }
-        recoveryCodesMap.set(cleanEmail, pending)
-
-        try {
-          const db = await getBridgeFirestore()
-          if (db) {
-            const { doc, setDoc } = await import('firebase/firestore')
-            setDoc(doc(db, 'shared_calendars', docId), { recoveryPending: pending }, { merge: true }).catch(() => {})
-          }
-        } catch (e) {}
-
-        const delivery = await sendRecoveryEmail(rawEmail, code)
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify(
-          delivery.sent
-            ? { success: true, delivery: 'email', provider: delivery.provider }
-            : { success: true, delivery: 'fallback', previewCode: code }
-        ))
-      } catch (e) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
-  // Confirmar código de recuperación y actualizar contraseña
-  if (pathname === '/api/auth/confirm-reset' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', async () => {
-      try {
-        const { email, code, newPassword } = JSON.parse(body || '{}')
-        const rawEmail = (email || '').trim().toLowerCase()
-        const cleanCode = String(code || '').trim()
-        if (!rawEmail || cleanCode.length !== 6 || !newPassword || String(newPassword).length < 6) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Revisa el correo, el código de 6 dígitos y la nueva contraseña (mín. 6 caracteres)' }))
-          return
-        }
-        const cleanEmail = rawEmail.replace(/[^a-z0-9_-]/g, '_')
-        const docId = `account_${cleanEmail}`
-
-        let targetUser = cloudAccountsMap[cleanEmail]
-        if (!targetUser) {
-          try {
-            const db = await getBridgeFirestore()
-            if (db) {
-              const { doc, getDoc } = await import('firebase/firestore')
-              const snap = await getDoc(doc(db, 'shared_calendars', docId))
-              if (snap.exists()) targetUser = snap.data()
-            }
-          } catch (e) {}
-        }
-        if (!targetUser) {
-          res.statusCode = 404
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'No existe ninguna cuenta registrada con ese correo electrónico' }))
-          return
-        }
-
-        const entry = recoveryCodesMap.get(cleanEmail) || targetUser.recoveryPending
-        if (!entry || !entry.code || Date.now() > Number(entry.expiresAt || 0)) {
-          recoveryCodesMap.delete(cleanEmail)
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'El código ha caducado o no es válido. Pide uno nuevo.' }))
-          return
-        }
-        if ((entry.attempts || 0) >= 5) {
-          res.statusCode = 429
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Demasiados intentos. Solicita un código nuevo.' }))
-          return
-        }
-        if (cleanCode !== String(entry.code)) {
-          entry.attempts = (entry.attempts || 0) + 1
-          recoveryCodesMap.set(cleanEmail, entry)
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Código incorrecto. Compruébalo e inténtalo de nuevo.' }))
-          return
-        }
-
-        recoveryCodesMap.delete(cleanEmail)
-        const updatedUser = {
-          ...targetUser,
-          email: rawEmail,
-          password: String(newPassword),
-          recoveryPending: null,
-          updatedAt: new Date().toISOString(),
-        }
-        cloudAccountsMap[cleanEmail] = updatedUser
-        saveCloudAccountsStore(cloudAccountsMap)
-        broadcastUserCloudUpdate(cleanEmail, updatedUser)
-
-        try {
-          const db = await getBridgeFirestore()
-          if (db) {
-            const { doc, setDoc } = await import('firebase/firestore')
-            await setDoc(doc(db, 'shared_calendars', docId), updatedUser, { merge: true }).catch(() => {})
-          }
-        } catch (e) {}
-
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: true, user: updatedUser }))
-      } catch (e) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: e.message }))
-      }
-    })
-    return true
-  }
-
-  // Eliminacion de cuenta en servidor Render y Firestore
-  if (pathname === '/api/auth/delete' && req.method === 'POST') {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', async () => {
-      try {
-        const { email } = JSON.parse(body || '{}')
-        if (!email) {
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Falta email' }))
-          return
-        }
-        const cleanEmail = email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
-        delete cloudAccountsMap[cleanEmail]
-        saveCloudAccountsStore(cloudAccountsMap)
-        try {
-          const db = await getBridgeFirestore()
-          if (db) {
-            const { doc, deleteDoc } = await import('firebase/firestore')
-            await deleteDoc(doc(db, 'shared_calendars', `account_${cleanEmail}`)).catch(() => {})
-          }
-        } catch (e) {}
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ success: true }))
-      } catch (e) {
-        res.statusCode = 500
-        res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify({ error: e.message }))
       }
     })

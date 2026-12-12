@@ -2,11 +2,10 @@
 // Guarda en el mismo formato que la app anterior (tareas, calendarios y roles de la cuenta),
 // así siguen funcionando la sincronización con Render/Firestore, el bot de WhatsApp y la IA.
 import {
-  getUserTasks, saveUserTasks, getUserCalendars, saveUserCalendars,
-  syncStateToCloud, loadUserDataFromCloud, subscribeToUserCloudData,
-  isGuestUser,
+  getUserTasks, saveUserTasks, getUserCalendars, saveUserCalendars, saveUserRoles,
+  isGuestUser, hasCloudSession, updateCloudAccount, updateCloudDoc, watchCloudAccount,
 } from '../services/firebase'
-import { publishSharedCalendarUpdate } from '../services/sharedCalendarService'
+import { flatten, unflatten, stamp, merge } from './merge'
 
 /* ---------- fechas ---------- */
 export const pad = (n) => String(n).padStart(2, '0')
@@ -126,6 +125,7 @@ export const toOld = (x) => {
 export const DEFAULT_PREFS = () => ({
   hidden: [], navOff: [], areas: [], theme: 'light', accent: 'tinta', look: 2, font: 'Lexend',
   notif: { before: true, mins: '10 min', sound: false, brief: true, late: true }, wa: { brief: true, chat: true, ia: false },
+  exams: [], chat: [], mem: [], rout: [],
   topics: [], interest: {}, rated: {}, saved: [], read: [], hiddenNews: [], coachHub: false,
 })
 const PREF_KEYS = Object.keys(DEFAULT_PREFS())
@@ -147,68 +147,123 @@ export function loadState(user) {
   }
   const calIds = new Set(cals.map((c) => String(c.id)))
   base.hidden = Array.isArray(base.hidden) ? [...new Set(base.hidden.map(String))].filter((id) => calIds.has(id)) : []
-  lastSent = {
-    tasks: canonTasks(base.items.map(toOld)),
-    cals: JSON.stringify(base.cals.map(calToOld)),
-    roles: JSON.stringify(base.roles.map(roleToOld)),
-    prefs: JSON.stringify(Object.fromEntries(PREF_KEYS.map((k) => [k, base[k]]))),
-  }
+  track(base, user)
   return base
 }
 const canonTasks = (list) => JSON.stringify((list || []).filter((t) => t && t.id != null).map((t) => toOld(fromOld(t))))
 
 /* ---------- guardar y sincronizar ---------- */
-let lastSent = { tasks: '', cals: '', roles: '', prefs: '' }, timer = null, pending = null, localDirty = false, suppressUntil = 0
-export function resetSync() {
-  clearTimeout(timer)
-  timer = null
-  pending = null
-  localDirty = false
-  suppressUntil = 0
-  lastSent = { tasks: '', cals: '', roles: '', prefs: '' }
+// `flat` es la foto de lo último guardado aquí y `meta` la hora de cada cambio: con eso se fusiona con la nube (ver merge.js)
+let flat = new Map(), meta = {}, who = null, timer = null, busy = false, version = 0, onRemote = null, onState = null, live = false
+const metaKey = (user) => `hub_meta_${isGuestUser(user) ? 'guest' : user.uid}`
+const prefsOf = (S) => Object.fromEntries(PREF_KEYS.map((k) => [k, S[k]]))
+const flatOf = (S) => flatten({ tasks: S.items.map(toOld), calendars: S.cals.map(calToOld), roles: S.roles.map(roleToOld), prefs: prefsOf(S) })
+const parseMeta = (v) => { try { return (typeof v === 'string' ? JSON.parse(v) : v) || {} } catch (e) { return {} } }
+const saveMeta = () => { try { localStorage.setItem(metaKey(who), JSON.stringify(meta)) } catch (e) {} }
+function track(S, user) { who = user; flat = flatOf(S); meta = parseMeta(localStorage.getItem(metaKey(user))) }
+export function resetSync() { clearTimeout(timer); timer = null; live = false; version++ }
+
+function saveLocal(S, user) {
+  saveUserTasks(S.items.map(toOld), user)
+  saveUserCalendars(S.cals.map(calToOld), user)
+  saveUserRoles(S.roles.map(roleToOld), user)
+  try { localStorage.setItem(prefsKey(user), JSON.stringify(prefsOf(S))) } catch (e) { onState?.('full') }
+  saveMeta()
 }
 export function persist(S, user) {
-  const tasks = S.items.map(toOld), cals = S.cals.map(calToOld), roles = S.roles.map(roleToOld)
-  const prefs = Object.fromEntries(PREF_KEYS.map((k) => [k, S[k]]))
-  saveUserTasks(tasks, user)
-  saveUserCalendars(cals, user)
-  try {
-    localStorage.setItem('app_shared_roles', JSON.stringify(roles))
-    localStorage.setItem(prefsKey(user), JSON.stringify(prefs))
-    if (!isGuestUser(user)) localStorage.setItem('app_global_tasks', JSON.stringify(tasks))
-  } catch (e) {}
+  const next = flatOf(S)
+  meta = stamp(flat, next, meta)
+  flat = next
+  version++
+  saveLocal(S, user)
   if (isGuestUser(user)) return
-  localDirty = true
-  suppressUntil = Date.now() + 3500
-  clearTimeout(timer)
-  pending = () => {
-    suppressUntil = Date.now() + 3500
-    const j = { tasks: canonTasks(tasks), cals: JSON.stringify(cals), roles: JSON.stringify(roles), prefs: JSON.stringify(prefs) }
-    const patch = {}
-    if (j.tasks !== lastSent.tasks) patch.tasks = tasks
-    if (j.cals !== lastSent.cals) patch.calendars = cals
-    if (j.roles !== lastSent.roles) patch.roles = roles
-    if (j.prefs !== lastSent.prefs) patch.hubPrefs = prefs
-    if (Object.keys(patch).length) syncStateToCloud(patch)
-    // calendarios compartidos (propios o a los que te uniste): publicar sus eventos para los demás
-    S.cals.filter((c) => (c.ty === 'own' || c.ty === 'shared') && c.code).forEach((c) => {
-      publishSharedCalendarUpdate(c.code, calToOld(c), tasks.filter((t) => String(t.calendarId) === c.id)).catch(() => {})
+  S.cals.filter((c) => c.ty !== 'sub' && c.code).forEach((c) => { clearTimeout(sharedT[c.code]); sharedT[c.code] = setTimeout(() => publishShared(S, c), 900) })
+  schedule()
+}
+const schedule = (ms = 700) => { if (!live) return; clearTimeout(timer); timer = setTimeout(push, ms) }
+// la nube, en el mismo formato que lo de aquí
+function cloudFlat(d) {
+  const fb = [...flat].find(([k]) => k.startsWith('r:'))?.[1].id
+  const roles = d.roles?.length ? d.roles : d.categories || []
+  return flatten({ tasks: (d.tasks || []).filter((t) => t && t.id != null).map((t) => toOld(fromOld(t, fb))), calendars: (d.calendars || []).map((c) => calToOld(calFromOld(c))), roles: roles.map((r) => roleToOld(roleFromOld(r))), prefs: migrateLook(d.hubPrefs) || {} })
+}
+async function push() {
+  timer = null
+  if (!live || busy) { if (busy) schedule(); return }
+  busy = true
+  const v = version
+  let r = null
+  try {
+    await updateCloudAccount(who, (d) => {
+      r = merge(flat, meta, cloudFlat(d), parseMeta(d.meta))
+      if (!r.toRemote) return null
+      const o = unflatten(r.flat)
+      return { tasks: o.tasks, calendars: o.calendars, roles: o.roles, categories: o.roles, hubPrefs: o.prefs, meta: JSON.stringify(r.meta) }
     })
-    lastSent = j
+    busy = false
+    if (v === version) receive(r.flat, r.meta, false)
+    else schedule()
+    onState?.('ok')
+  } catch (e) {
+    busy = false
+    if (e?.code === 'permission-denied') return onState?.('login')
+    if (e?.code === 'invalid-argument') return onState?.('full')
+    schedule(30000)
   }
-  timer = setTimeout(flushSync, 700)
 }
-// envía ya lo pendiente (al cerrar la pestaña o pasar la app a segundo plano no se pierde nada)
-// tras estar sin conexión: olvida lo ya enviado y vuelve a subirlo todo
-export function resync(S, user) {
-  lastSent = { tasks: '', cals: '', roles: '', prefs: '' }
-  persist(S, user)
+function receive(rf, rm, echo = true) {
+  if (!live) return
+  const r = merge(flat, meta, rf, rm)
+  meta = r.meta
+  if (r.toLocal) { const o = unflatten(r.flat); flat = flatOf(onRemote({ tasks: o.tasks, calendars: o.calendars, roles: o.roles, prefs: o.prefs, live: true })); version++ }
+  saveMeta()
+  if (r.toRemote && echo) schedule()
 }
-export function flushSync() {
-  clearTimeout(timer)
-  const f = pending
-  pending = null
-  if (f) f()
+// tras estar sin conexión
+export const resync = () => schedule(0)
+export function flushSync() { if (timer) { clearTimeout(timer); push() } }
+
+// Cambios que llegan de otros dispositivos. onPatch aplica el cambio y devuelve el estado; onSync avisa: 'ok', 'login' o 'full'
+export function watchCloud(user, onPatch, onSync) {
+  if (isGuestUser(user)) return () => {}
+  let stop = () => {}, alive = true
+  onState = onSync
+  onRemote = (patch) => { const S = onPatch(patch); saveLocal(S, user); return S }
+  hasCloudSession(user).then((ok) => {
+    if (!alive) return
+    if (!ok) return onSync('login')
+    live = true
+    stop = watchCloudAccount(user, (d) => receive(cloudFlat(d), parseMeta(d.meta)), (e) => e?.code === 'permission-denied' && onSync('login'))
+    schedule()
+  })
+  return () => { alive = false; live = false; stop(); onRemote = onState = null }
+}
+
+/* ---------- calendarios compartidos: todos los que tienen el código pueden editar ---------- */
+const sharedT = {}
+const sharedFlat = (S, c) => new Map(S.items.filter((x) => String(x.cal) === c.id).map((x) => ['t:' + x.id, { ...toOld(x), calendarId: c.code }]))
+const remoteFlat = (d) => new Map((d?.events || []).filter((t) => t && t.id != null).map((t) => ['t:' + t.id, { ...toOld(fromOld(t)), calendarId: d.shareCode }]))
+function sharedMerge(S, c, d) {
+  const lf = sharedFlat(S, c), rf = remoteFlat(d), lm = {}
+  for (const k of [...lf.keys(), ...rf.keys()]) if (meta[k]) lm[k] = meta[k]
+  return merge(lf, lm, rf, parseMeta(d?.meta))
+}
+export const publishShared = (S, c) => updateCloudDoc(c.code, (d) => {
+  if (!S.cals.some((z) => z.code === c.code)) return null
+  const r = sharedMerge(S, c, d)
+  if (d && !r.toRemote) return null
+  const { hubSynced, ...cal } = calToOld(c)
+  return { shareCode: c.code, calendar: d?.calendar || cal, events: [...r.flat.values()], meta: JSON.stringify(r.meta), updatedAt: Date.now() }
+}).catch(() => {})
+// devuelve true si ha cambiado algo aquí
+export function receiveShared(S, c, d) {
+  const r = sharedMerge(S, c, d)
+  if (!r.toLocal) return false
+  const fb = S.roles[0]?.id
+  S.items = S.items.filter((x) => String(x.cal) !== c.id).concat([...r.flat.values()].map((t) => ({ ...fromOld({ ...t, calendarId: c.id }, fb), cal: c.id })))
+  flat = flatOf(S) // lo recibido conserva su hora: no es un cambio de aquí
+  Object.assign(meta, r.meta)
+  return true
 }
 
 /* ---------- copia de seguridad (formato antiguo, legible por cualquier versión) ---------- */
@@ -218,38 +273,13 @@ export function importData(S, d) {
   applyRemote(S, { tasks: d.tasks, calendars: d.calendars, roles: d.roles, prefs: d.prefs && typeof d.prefs === 'object' ? d.prefs : undefined })
 }
 
-// Cambios que llegan de otro dispositivo (o del bot de WhatsApp)
-export function watchCloud(user, onRemote) {
-  if (isGuestUser(user)) return () => {}
-  let alive = true, initialDone = false
-  const apply = (data, isInitial = false) => {
-    if (!alive || !data) return
-    if ((isInitial && localDirty) || pending !== null || Date.now() < suppressUntil) return
-    const patch = {}
-    if (Array.isArray(data.tasks)) { const j = canonTasks(data.tasks); if (j !== lastSent.tasks) { lastSent.tasks = j; patch.tasks = data.tasks } }
-    if (Array.isArray(data.calendars) && data.calendars.length) { const j = JSON.stringify(data.calendars.map(calFromOld).map(calToOld)); if (j !== lastSent.cals) { lastSent.cals = j; patch.calendars = data.calendars } }
-    const roles = data.roles || data.categories
-    if (Array.isArray(roles) && roles.length) { const j = JSON.stringify(roles.map(roleFromOld).map(roleToOld)); if (j !== lastSent.roles) { lastSent.roles = j; patch.roles = roles } }
-    if (data.hubPrefs && typeof data.hubPrefs === 'object') {
-      const j = JSON.stringify(data.hubPrefs)
-      if (j !== lastSent.prefs) {
-        lastSent.prefs = j
-        patch.prefs = migrateLook(data.hubPrefs)
-        try { localStorage.setItem(prefsKey(user), j) } catch (e) {}
-      }
-    }
-    if (Object.keys(patch).length) onRemote(patch)
-  }
-  loadUserDataFromCloud().then((d) => { apply(d, !initialDone); initialDone = true }).catch(() => { initialDone = true })
-  const unsub = subscribeToUserCloudData(user, (d) => apply(d, false))
-  return () => { alive = false; try { typeof unsub === 'function' && unsub() } catch (e) {} }
-}
-
 // Convierte un parche remoto al modelo de la interfaz
 export function applyRemote(S, patch) {
   if (patch.roles) S.roles = patch.roles.map(roleFromOld)
-  if (patch.calendars) S.cals = patch.calendars.map(calFromOld)
-  if (patch.tasks) S.items = patch.tasks.filter((t) => t && t.id != null).map((t) => fromOld(t, S.roles[0]?.id))
+  const had = new Map(S.cals.map((c) => [c.id, c.synced]))
+  if (patch.calendars) S.cals = patch.calendars.map(calFromOld).map((c) => ({ ...c, synced: c.synced || had.get(c.id) || 0 }))
+  const subs = new Set(S.cals.filter((c) => c.ty === 'sub').map((c) => c.id)), kept = patch.live ? S.items.filter((x) => subs.has(String(x.cal))) : []
+  if (patch.tasks) S.items = patch.tasks.filter((t) => t && t.id != null).map((t) => fromOld(t, S.roles[0]?.id)).concat(kept)
   if (patch.prefs) PREF_KEYS.forEach((k) => { if (patch.prefs[k] !== undefined) S[k] = patch.prefs[k] })
   const calIds = new Set(S.cals.map((c) => String(c.id)))
   S.hidden = Array.isArray(S.hidden) ? [...new Set(S.hidden.map(String))].filter((id) => calIds.has(id)) : []
