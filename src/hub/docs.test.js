@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof } from './docs.js'
+import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof, joinRects } from './docs.js'
 
 const it = (str, h, y, hasEOL = true) => ({ str, transform: [h, 0, 0, h, 0, y], hasEOL })
 const page = (t, n, ...body) => linesOf([it('Biología 2º', 8, 800), it(t, 18, 760), ...body.map((b, i) => it(b, 11, 700 - i * 14)), it('Página ' + n, 8, 20)])
@@ -31,6 +31,9 @@ test('encuentra la frase que respalda la respuesta y no se inventa ninguna', () 
   assert.equal(proof(P, 'por qué fue importante Watt', 'Añadió un condensador separado a la máquina de vapor y redujo el consumo de carbón.').q, 'James Watt patentó en 1769 el condensador separado, que redujo el consumo de carbón.')
   assert.equal(proof(P, 'qué es un trust', 'Un trust fusiona empresas enteras en una sola.').p, 2)
   assert.equal(proof(P, 'gracias', '¡De nada! ¿Seguimos con otra cosa?'), null)
+})
+test('une los trozos seleccionados de una misma línea y no mezcla líneas', () => {
+  assert.deepEqual(joinRects([[10, 5, 20, 2], [30.5, 5.1, 10, 2], [10, 8, 30, 2]]), [[10, 5, 30.5, 2.1], [10, 8, 30, 2]])
 })
 test('sabe de qué documento hablas', () => {
   const N = ['Tema 3 Revolución Industrial', 'Tema 13 La Guerra Fría', 'Guerra Civil escaneado']

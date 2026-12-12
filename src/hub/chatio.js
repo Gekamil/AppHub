@@ -92,6 +92,12 @@ export async function openPdf(url) {
   lib = lib || Promise.all([import('pdfjs-dist/legacy/build/pdf.min.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([l, w]) => { l.GlobalWorkerOptions.workerSrc = w.default; return l }).catch((e) => { lib = null; throw e })
   return (await lib).getDocument({ url, isEvalSupported: false }).promise
 }
+// el texto de la página, invisible y en su sitio, para poder seleccionarlo
+export async function textOver(doc, i, div) {
+  const p = await doc.getPage(i), v = p.getViewport({ scale: 1 })
+  await new (await lib).TextLayer({ textContentSource: p.streamTextContent(), container: div, viewport: v }).render()
+  return v.width
+}
 // pinta una página con `px` de ancho (o de lado largo si long); devuelve el lienzo y cómo pasarlo a imagen
 export async function drawPage(doc, i, px, long) {
   const p = await doc.getPage(i), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: px / (long ? Math.max(v0.width, v0.height) : v0.width) }), [g, jpg] = toJpg(v.width, v.height)

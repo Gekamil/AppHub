@@ -47,6 +47,15 @@ export function findQuote(raw, q) {
   for (let n = W.length; n >= Math.max(1, Math.ceil(W.length * 0.6)); n--) { const r = hit(W.slice(0, n).join('')) || hit(W.slice(-n).join('')); if (r) return r }
   return null
 }
+// Une rectángulos seguidos de la misma línea: [izquierda, arriba, ancho, alto]
+export function joinRects(R) {
+  const out = []
+  for (const r of R) {
+    const l = out.at(-1)
+    if (l && Math.abs(l[1] + l[3] / 2 - r[1] - r[3] / 2) < Math.min(l[3], r[3]) / 2 && r[0] >= l[0] && r[0] - l[0] - l[2] < 3) { const t = Math.min(l[1], r[1]), b = Math.max(l[1] + l[3], r[1] + r[3]); out[out.length - 1] = [l[0], t, Math.max(l[0] + l[2], r[0] + r[2]) - l[0], b - t] } else out.push(r)
+  }
+  return out.map((r) => r.map((x) => Math.round(x * 100) / 100))
+}
 // La frase en los trozos de una página de pdf.js: [{i: trozo, a, b: de qué parte a qué parte, de 0 a 1}]
 export function quoteIn(items, q) {
   let s = ''
