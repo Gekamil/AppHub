@@ -2,7 +2,7 @@ process.env.TZ = 'Europe/Madrid'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { findArea, fits } from './areas.js'
-import { makeTools, runAgent, DEFS, toNote, checkIns, brief, claims } from './agent.js'
+import { makeTools, runAgent, DEFS, saidDays, toNote, checkIns, brief, claims } from './agent.js'
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 const fmt = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`
@@ -64,6 +64,14 @@ test('varios archivos: un apunte por cada uno, en su asignatura y sin repetirse'
   assert.deepEqual(r.todo.map((x) => x.f.id), ['f1', 'f2']); assert.equal(N.length, 2); assert.equal(N.find((x) => x.id === 'n1').b, 'capas'); assert.equal(N.find((x) => x.id === 'n1').files.length, 1)
   N.forEach((x) => (x.b = 'ya escrito')); assert.deepEqual(T.run('guardar_archivo', { area: 'redes' }).todo, []); assert.equal(N[0].files.length, 1)
   T.run('guardar_archivo', { area: 'Biología', apunte: 'Todo junto' }); assert.deepEqual([c.S.areas[1].n, c.S.areas[1].notes.length, c.S.areas[1].notes[0].files.length], ['Biología', 1, 2])
+})
+test('el día es el que ha dicho el usuario: si no cuadra, se devuelve una vez sin crear nada', () => {
+  for (const [t, d] of [['el lunes a las seis', [1]], ['el miércoles y el sábado', [3, 6]], ['mañana por la mañana', [0]], ['pasado mañana', [1]], ['esta tarde', [6]], ['a las 8 de la mañana', []], ['los martes', [2]]]) assert.deepEqual([...saidDays(norm(t), '2026-12-12')].sort(), d, t)
+  const c = ctx(), T = makeTools(c); c.asked = () => ({ id: 'm1', t: 'añade un repaso el lunes' })
+  const r = T.run('crear', { elementos: [{ titulo: 'Repaso', dia: '2026-12-16' }] }); assert.match(r.o, /^Espera.*miércoles.*lunes 2026-12-14/); assert.equal(c.S.items.length, 0)
+  T.run('crear', { elementos: [{ titulo: 'Repaso', dia: '2026-12-14' }] }); assert.equal(c.S.items[0].day, '2026-12-14')
+  c.asked = () => ({ id: 'm2', t: 'pásalo al jueves' }); assert.match(T.run('editar', { ids: [c.S.items[0].id], dia: '2026-12-18' }).o, /^Espera/); assert.equal(c.S.items[0].day, '2026-12-14')
+  T.run('editar', { ids: [c.S.items[0].id], dia: '2026-12-18' }); assert.equal(c.S.items[0].day, '2026-12-18')
 })
 test('buscar no se atasca con «del» ni con plurales', () => {
   const c = ctx([ev(1, '2026-12-17', 9, 'Entregar ensayo')]), T = makeTools(c)

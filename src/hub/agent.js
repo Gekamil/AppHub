@@ -64,6 +64,15 @@ const some = (xs, f = (x) => x.t) => xs.slice(0, 3).map(f).join(', ') + (xs.leng
 // markdown de la IA al formato de los apuntes
 export const toNote = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t:|-]*-{2,}[ \t:|-]*(\n|$)/gm, '').replace(/^[ \t]*\|(.+)\|[ \t]*$/gm, (_, r) => '- ' + r.split('|').map((x) => x.trim()).filter(Boolean).join(', ')).replace(/^#{1,6}\s+/gm, '# ').replace(/^(\s*)[-*]\s+/gm, '• ').replace(/__(.+?)__/g, '**$1**').trim()
 
+// días de la semana (0-6) que nombra una frase ya normalizada: «el lunes», «mañana», «pasado mañana»…
+export function saidDays(t, today) {
+  const s = t.replace(/\b(por|de|a|en) la manana\b|\besta manana\b/g, ' '), w = FK(today).getDay(), out = new Set()
+  WDS.forEach((d, i) => { if (new RegExp('\\b' + d.normalize('NFD').replace(/[\u0300-\u036f]/g, '') + 's?\\b').test(s)) out.add(i) })
+  if (/\bpasado manana\b/.test(s)) out.add((w + 2) % 7)
+  if (/\bmanana\b/.test(s.replace(/\bpasado manana\b/g, ' '))) out.add((w + 1) % 7)
+  if (/\b(hoy|esta (tarde|noche))\b/.test(s)) out.add(w)
+  return out
+}
 export function makeTools(c) {
   const { norm, fmt } = c
   const byId = (id) => c.S.items.find((x) => String(x.id) === String(id).replace(/^#/, ''))
@@ -80,6 +89,16 @@ export function makeTools(c) {
   const picked = (a) => { const xs = list(a.ids).map(byId).filter(Boolean); return a.toda_la_serie ? [...new Set(xs.flatMap((x) => c.seriesOf(x).filter((y) => y.day >= (x.day < c.TK ? x.day : c.TK))))] : [...new Set(xs)] }
   const clash = (x) => (x.s == null ? null : c.onDay(x.day).find((y) => y !== x && y.s != null && !y.done && y.s < x.e && y.e > x.s))
 
+  // la IA a veces calcula mal la fecha: si no cae en un día de los que ha dicho el usuario, se le devuelve una vez para que la corrija
+  let told = null
+  const wrongDay = (xs) => {
+    const q = c.asked?.(); if (!q || told === q.id || !xs.length || xs.length > 10) return ''
+    const said = saidDays(norm(q.t), c.TK), bad = xs.filter((x) => !said.has(FK(x.day).getDay())); if (!said.size || !bad.length) return ''
+    told = q.id
+    const next = [...said].map((d) => { for (let i = 0; i < 7; i++) { const k = addD(FK(c.TK), i); if (k.getDay() === d) return `${WDS[d]} ${K(k)}` } })
+    return `Espera: no se ha hecho nada todavía. ${bad.slice(0, 5).map((x) => `"${x.t}" iría el ${x.day}, que es ${WDS[FK(x.day).getDay()]}`).join('; ')}, y el usuario ha dicho: ${next.join(', ')}. Vuelve a llamar a la herramienta con el día corregido, o igual si ese día es a propósito.`
+  }
+
   const run = {
     buscar(a) {
       // sin «de», «la»…; si no sale nada, por cada palabra suelta (la más larga primero) y sin su final: «entregas» encuentra «Entregar»
@@ -91,6 +110,7 @@ export function makeTools(c) {
     ver_dias(a) { const ds = span(a, 31), xs = ds.flatMap((k) => c.onDay(k).sort((p, q) => (p.s ?? 30) - (q.s ?? 30))); return { o: xs.length ? rows(xs) : 'Nada en esos días.', ids: xs.map((x) => x.id) } },
     huecos(a) { return { o: span(a, 14).map((k) => `${k} ${WDS[FK(k).getDay()]}: ${c.free(k).join(', ') || 'sin huecos'}`).join('\n') } },
     crear(a) {
+      const wait = wrongDay(list(a.elementos).filter((e) => dayOf(e.dia) && !e.repetir).map((e) => ({ t: e.titulo, day: e.dia }))); if (wait) return { o: wait }
       const out = [], ids = [], bad = [], made = []
       for (const e of list(a.elementos).slice(0, 60)) {
         const day = dayOf(e.dia), t = String(e.titulo || '').trim()
@@ -113,6 +133,7 @@ export function makeTools(c) {
       const xs = picked(a), day = dayOf(a.dia), s = hourOf(a.hora), many = a.toda_la_serie
       if (!xs.length) return { o: 'Esos ids no existen. Usa buscar o ver_dias.' }
       if (a.dia && !day) return { o: 'Día no válido, usa AAAA-MM-DD.' }
+      const wait = day && !many ? wrongDay(xs.map((x) => ({ t: x.t, day }))) : ''; if (wait) return { o: wait }
       const no = (v) => NONE.test(norm(v || '').trim()), z = a.area && !no(a.area) ? area(a.area) || newArea(a.area) : null, ro = a.rol ? role(a.rol) : null, ca = a.calendario ? cal(a.calendario) : null
       if (a.rol && !ro) return { o: `No existe ese rol. Hay: ${c.S.roles.map((r) => r.n).join(', ')}. Usa la herramienta rol para crearlo.` }
       if (a.calendario && !ca) return { o: `No existe ese calendario. Hay: ${c.S.cals.map((q) => q.n).join(', ')}.` }
@@ -352,7 +373,7 @@ export async function runAgent({ ask, run, messages, onStep = () => {}, signal, 
     for (const k of calls) {
       let a = {}, out
       try { a = JSON.parse(k.function.arguments || '{}') || {} } catch (e) { out = 'Argumentos no válidos: revisa el JSON.' }
-      if (!out) { onStep(k.function.name, a); if (ACTS.has(k.function.name)) acted = true; try { out = await run(k.function.name, a) } catch (e) { out = 'Ha fallado: ' + e.message } }
+      if (!out) { onStep(k.function.name, a); try { out = await run(k.function.name, a) } catch (e) { out = 'Ha fallado: ' + e.message } if (ACTS.has(k.function.name) && !/^Espera:/.test(out)) acted = true }
       if (signal?.aborted) throw new Error('stop')
       msgs.push({ role: 'tool', tool_call_id: k.id, name: k.function.name, content: String(out).slice(0, 7000) })
     }
