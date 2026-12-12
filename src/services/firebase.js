@@ -3,7 +3,7 @@
 // puede abrir su dueño (ver firestore.rules). El servidor de Render ya no recibe ni cuentas ni tareas.
 
 import { db, auth } from './firebaseConfig.js'
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, deleteField, runTransaction } from 'firebase/firestore'
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, deleteField, runTransaction, collection, getDocs, Bytes } from 'firebase/firestore'
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth'
 
 const ACCOUNTS_DB_KEY = 'studenthub_accounts_database'
@@ -50,6 +50,28 @@ const authCreate = async (email, pass) => { // 'ok' | 'exists' | 'weak' | 'off' 
 const WRONG_PASS = 'Contraseña incorrecta. Por favor, revisa las mayúsculas y minúsculas.'
 const NO_NET = 'No hay conexión con el servicio de cuentas. Comprueba internet e inténtalo de nuevo.'
 const accountRef = (email) => doc(db, 'shared_calendars', getAccountDocId(email))
+// fotos y archivos de los apuntes: un documento por trozo, en la cuenta de su dueño
+const PART = 900 * 1024
+const filesOf = (user) => collection(accountRef(user.email), 'files')
+export async function putFile(user, id, bytes, type) {
+  const n = Math.max(1, Math.ceil(bytes.length / PART))
+  // el primero va el último: si existe, están todos
+  for (let i = n - 1; i >= 0; i--) await setDoc(doc(filesOf(user), `${id}_${i}`), { n, type, data: Bytes.fromUint8Array(bytes.subarray(i * PART, (i + 1) * PART)) })
+}
+export async function getFile(user, id) {
+  const part = async (i) => (await getDoc(doc(filesOf(user), `${id}_${i}`))).data()
+  const a = await part(0)
+  if (!a) return null
+  const all = [a, ...(await Promise.all(Array.from({ length: a.n - 1 }, (_, i) => part(i + 1))))].map((p) => p.data.toUint8Array())
+  const out = new Uint8Array(all.reduce((s, p) => s + p.length, 0))
+  let at = 0
+  for (const p of all) { out.set(p, at); at += p.length }
+  return out
+}
+export async function dropFile(user, id) {
+  const a = (await getDoc(doc(filesOf(user), id + '_0'))).data()
+  for (let i = (a?.n || 0) - 1; i >= 0; i--) await deleteDoc(doc(filesOf(user), `${id}_${i}`))
+}
 const clean = (o) => JSON.parse(JSON.stringify(o)) // Firestore no admite undefined
 const isDenied = (e) => e?.code === 'permission-denied'
 // campos de las cuentas antiguas que no deben seguir existiendo
@@ -382,6 +404,8 @@ export const deleteAccount = async (uid) => {
   // primero la nube (si falla, no se borra nada de aquí): el documento necesita la sesión, el usuario va después
   if (target?.email) {
     if (!(await hasCloudSession(target))) throw new Error('Vuelve a iniciar sesión antes de eliminar la cuenta')
+    // en segundo plano no valdría: sin la cuenta ya no hay permiso para borrar los archivos
+    for (const d of (await getDocs(filesOf(target)).catch(() => null))?.docs || []) await deleteDoc(d.ref)
     await deleteDoc(accountRef(target.email))
     await auth.currentUser.delete().catch(() => {})
   }

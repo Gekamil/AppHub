@@ -105,6 +105,7 @@ export const fromOld = (t, fallbackRole) => {
   if (t.order != null) x.o = t.order
   if (t.hubIcon) x.ico = t.hubIcon
   if (t.hubArea) x.area = t.hubArea
+  if (t.hubExam) x.exam = t.hubExam
   return x
 }
 export const toOld = (x) => {
@@ -116,7 +117,7 @@ export const toOld = (x) => {
     isAllDay: x.ty === 'ev' && x.s == null, kind: x.ty === 'task' ? 'task' : 'event', context: x.r, calendarId: x.cal,
     completed: !!x.done, status: x.done ? 'done' : x.prog ? 'in_progress' : 'todo', description: x.notes || '', notes: x.notes || '',
     location: x.sub || '', link: x.link || '', priority: x.imp ? 'high' : 'normal', alarmBefore: x.alarm || '', alarmEnabled: !!x.alarm && x.alarm !== 'No',
-    recurrence: REP_OUT[x.rep] || 'none', order: x.o ?? null, effort: o.effort || 'Medium', icon: o.icon || 'task_alt', hubIcon: x.ico || '', hubArea: x.area || '',
+    recurrence: REP_OUT[x.rep] || 'none', order: x.o ?? null, effort: o.effort || 'Medium', icon: o.icon || 'task_alt', hubIcon: x.ico || '', hubArea: x.area || '', hubExam: x.exam || '',
     hubSer: (x.rep && x.ser) || '', hubUntil: (x.ser && x.until) || '', hubDays: (x.ser && x.wd) || [],
   })
   return o
