@@ -848,6 +848,7 @@ export async function transcribeAudioWithWhisper(audioBuffer, mimetype = 'audio/
     if (mimetype.includes('mp4') || mimetype.includes('m4a')) extension = 'm4a'
     else if (mimetype.includes('mp3')) extension = 'mp3'
     else if (mimetype.includes('wav')) extension = 'wav'
+    else if (mimetype.includes('webm')) extension = 'webm'
 
     const formData = new FormData()
     const blob = new Blob([audioBuffer], { type: mimetype })
@@ -1230,8 +1231,9 @@ export function applyBridgeActions(actions, source = 'whatsapp') {
 
 // Llamada resiliente a Groq con failover automático de modelos ante 429
 async function callGroqWithFallback(payload) {
-  const models = ['qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']
-  let lastError = null
+  // cada modelo tiene su propio cupo por minuto
+  const models = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant']
+  let lastError = null, wait = Infinity
 
   for (const model of models) {
     try {
@@ -1249,6 +1251,7 @@ async function callGroqWithFallback(payload) {
 
       if (res.status === 429) {
         console.warn(`[Baileys Groq]: 429 Rate limit en ${model}, reintentando con fallback...`)
+        wait = Math.min(wait, parseFloat(res.headers.get('retry-after')) || 20)
         continue
       }
 
@@ -1257,7 +1260,7 @@ async function callGroqWithFallback(payload) {
         // Rescate si el modelo devolvió failed_generation
         try {
           const parsedErr = JSON.parse(errBody)
-          if (parsedErr.error?.failed_generation) {
+          if (parsedErr.error?.failed_generation && !payload.tools) {
             const raw = parsedErr.error.failed_generation.trim()
             const jsonMatch = raw.match(/\{[\s\S]*\}/)
             if (jsonMatch) {
@@ -1287,9 +1290,11 @@ async function callGroqWithFallback(payload) {
       return result
     } catch (e) {
       lastError = e
+      console.warn(`[Groq] ${model}:`, String(e.message).slice(0, 300))
     }
   }
 
+  if (wait < Infinity) throw Object.assign(new Error('Cupo por minuto agotado'), { wait: Math.ceil(wait) })
   throw lastError || new Error('Todos los modelos Groq fallaron')
 }
 
@@ -2830,11 +2835,28 @@ function handleBaileysRoute(req, res, pathname, parsedUrl) {
     return true
   }
 
+  if (pathname === '/api/ai/ping') { res.statusCode = 204; res.end(); return true }
+
+  // nota de voz del chat → texto
+  if (pathname === '/api/ai/voice' && req.method === 'POST') {
+    const send = (code, o) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)) }
+    if (!aiAllowed(req)) { send(429, { error: 'Demasiados mensajes seguidos' }); return true }
+    const parts = []
+    let size = 0
+    req.on('data', (c) => { size += c.length; if (size > 4e6) req.destroy(); else parts.push(c) })
+    req.on('end', () => {
+      const type = String(req.headers['content-type'] || '').split(';')[0]
+      if (!type.startsWith('audio/') || !size) return send(400, { error: 'Falta el audio' })
+      transcribeAudioWithWhisper(Buffer.concat(parts), type).then((text) => send(200, { text }), () => send(502, { error: 'No se ha podido entender el audio' }))
+    })
+    return true
+  }
+
   if (pathname === '/api/ai/chat' && req.method === 'POST') {
     const send = (code, o) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)) }
     if (!aiAllowed(req)) { send(429, { success: false, error: 'Demasiados mensajes seguidos' }); return true }
     let body = ''
-    req.on('data', (chunk) => { body += chunk; if (body.length > 2e5) req.destroy() })
+    req.on('data', (chunk) => { body += chunk; if (body.length > 3e6) req.destroy() }) // hasta 3 fotos reducidas
     req.on('end', async () => {
       try {
         const { messages = [], temperature = 0.2, max_tokens = 850, jsonMode = false, tools } = JSON.parse(body || '{}')
@@ -2845,7 +2867,7 @@ function handleBaileysRoute(req, res, pathname, parsedUrl) {
         send(200, { success: true, content: m.content || '', tool_calls: m.tool_calls || [], model: r.model })
       } catch (err) {
         console.warn('[IA]:', err.message)
-        send(502, { success: false, error: 'La IA no responde' })
+        send(err.wait ? 503 : 502, { success: false, error: 'La IA no responde', wait: err.wait })
       }
     })
     return true
