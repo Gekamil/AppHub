@@ -1,6 +1,7 @@
 process.env.TZ = 'Europe/Madrid'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { findArea, fits } from './areas.js'
 import { makeTools, runAgent, DEFS, toNote, checkIns, brief, claims } from './agent.js'
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -38,7 +39,7 @@ test('bucle: usa herramientas, le llega el resultado y aguanta argumentos rotos'
   assert.equal(out, 'Listo'); assert.equal(seen[1].messages[2].content, 'ver_dias2026-12-14'); assert.match(seen[1].messages[3].content, /no válidos/)
   let k = 0; const end = await runAgent({ ask: async (b) => (b.tools ? { tool_calls: [{ id: 'x', function: { name: 'huecos', arguments: '{}' } }] } : { content: 'fin ' + k }), run: () => ++k, messages: [], max: 4 }); assert.equal(end, 'fin 3')
 })
-test('las herramientas se describen sin pasarse de tamaño', () => { assert.ok(JSON.stringify(DEFS).length < 9000); assert.equal(toNote('### T\n* a'), '# T\n• a') })
+test('las herramientas se describen sin pasarse de tamaño', () => { assert.ok(JSON.stringify(DEFS).length < 10000); assert.equal(toNote('### T\n* a'), '# T\n• a') })
 test('avisa de lo que coincide, del examen sin plan y de lo atrasado; el resumen lo cuenta', () => {
   const c = { ...ctx([ev(1, '2026-12-12', 16, 'Clase', { e: 18 }), ev(2, '2026-12-12', 17, 'Dentista'), ev(3, '2026-12-15', 10, 'Examen de redes'), { id: 4, day: '2026-12-10', t: 'Leer', ty: 'task' }]), free: () => ['de 12:00 a 16:00'], exPlan: () => [] }
   c.exams = () => c.S.items.filter((x) => /^Examen/.test(x.t))
@@ -48,12 +49,19 @@ test('avisa de lo que coincide, del examen sin plan y de lo atrasado; el resumen
   c.S.items = []; assert.match(brief(c).t, /nada pendiente/); assert.deepEqual(checkIns(c), [])
 })
 test('no deja decir que algo está hecho si no se ha hecho', async () => {
-  for (const s of ['Hecho: he apuntado la entrega', 'Listo: gimnasio creado el lunes', 'Te he creado el plan', 'He guardado los archivos', 'Ya está apuntado', '[Hecho: x]', '[Pediste permiso: x. Respuesta: no]']) assert.ok(claims(s), s)
-  for (const s of ['Mañana tienes dos cosas', '¿Quieres que lo apunte?', 'No hay nada apuntado el martes', 'El martes lo tienes libre', 'Listo, aquí tienes tu semana']) assert.ok(!claims(s), s)
+  for (const s of ['Hecho: he apuntado la entrega', 'Listo: gimnasio creado el lunes', 'Te he creado el plan', 'He guardado los archivos', 'Ya está apuntado', 'Evento creado: “Repaso” el martes. Tarea creada: “Entregar”', 'Vale.\n- Tarea añadida para el jueves', 'Área creada', '[Hecho: x]', '[Pediste permiso: x. Respuesta: no]']) assert.ok(claims(s), s)
+  for (const s of ['Mañana tienes dos cosas', '¿Quieres que lo apunte?', 'No hay nada apuntado el martes', 'El martes lo tienes libre', 'Tienes tres tareas apuntadas', 'Tareas programadas: leer y correr', 'Listo, aquí tienes tu semana']) assert.ok(!claims(s), s)
   const lie = { content: 'Hecho: he apuntado la entrega' }, call = { tool_calls: [{ id: '1', function: { name: 'crear', arguments: '{"elementos":[]}' } }] }
   let q = [lie, call, { content: 'Hecho.' }], n = 0
   assert.equal(await runAgent({ ask: async () => q.shift(), run: () => ++n, messages: [] }), 'Hecho.'); assert.equal(n, 1)
+  const gone = { content: 'No encuentro ninguna tarea de ensayo' }; q = [gone, call, gone]; n = 0; assert.equal(await runAgent({ ask: async () => q.shift(), run: () => ++n, messages: [] }), gone.content); assert.equal(n, 1)
   q = [lie, lie]; assert.match(await runAgent({ ask: async () => q.shift(), run: () => {}, messages: [] }), /no se ha cambiado nada/)
+})
+test('buscar no se atasca con «del» ni con plurales', () => {
+  const c = ctx([ev(1, '2026-12-17', 9, 'Entregar ensayo')]), T = makeTools(c)
+  c.search = (q) => ({ items: c.S.items.filter((x) => q.split(' ').every((w) => norm(x.t).includes(w))), notes: [], grades: [], areas: [] })
+  for (const q of ['entrega del ensayo', 'los ensayos', 'mi ensayo de filosofía']) assert.match(T.run('buscar', { texto: q }).o, /Entregar ensayo/, q)
+  assert.match(T.run('buscar', { texto: 'dentista' }).o, /Nada/)
 })
 test('ni repasos tras el examen, ni rutinas dobles, ni tablas', () => {
   const c = ctx([ev(1, '2026-12-18', 10, 'Examen'), { id: 2, day: '2026-12-16', t: 'Repaso', ty: 'task', exam: '1' }]), T = makeTools(c)
@@ -62,4 +70,16 @@ test('ni repasos tras el examen, ni rutinas dobles, ni tablas', () => {
   T.run('rutina', { instruccion: 'prepara la semana', hora: '19:00', dias_semana: [0] }); T.run('rutina', { instruccion: 'Prepara la semana y avisa', hora: '19:00', dias_semana: [0] }); T.run('rutina', { instruccion: 'resumen de noticias', hora: '19:00', dias_semana: [0] })
   assert.deepEqual(c.S.rout.map((r) => r.t), ['Prepara la semana y avisa', 'resumen de noticias'])
   assert.equal(toNote('| Día | Hora |\n|---|:--|\n| Lunes | 17 |'), '• Día, Hora\n• Lunes, 17')
+})
+test('cada cosa a su asignatura: reconoce las que existen y crea las que faltan', () => {
+  const A = [{ id: 'm', n: 'Matemáticas', kw: 'álgebra' }, { id: 'r', n: 'Redes de computadores' }, { id: 'h', n: 'Historia' }]
+  for (const [v, id] of [['mates', 'm'], ['Mates', 'm'], ['mate', 'm'], ['MATEMATICAS', 'm'], ['algebra', 'm'], ['Matemáticas II', 'm'], ['redes', 'r'], ['Química', undefined], ['Prehistoria', undefined], ['', undefined]]) assert.equal(findArea(A, v, norm)?.id, id, v)
+  assert.ok(fits(A[0], norm('Repaso de mates'), norm)); assert.ok(!fits(A[0], norm('Comprar tomates'), norm))
+  const c = ctx(); c.S.areas = [{ id: 'm', n: 'Matemáticas' }]; const T = makeTools(c), by = (t) => c.S.areas.find((a) => a.id === c.S.items.find((x) => x.t === t).area)?.n
+  T.run('crear', { elementos: [{ titulo: 'Repaso de mates', dia: '2026-12-14', hora: '17:00', area: 'mates' }, { titulo: 'Entregar redacción', dia: '2026-12-15', area: 'Lengua' }, { titulo: 'Deberes mates', dia: '2026-12-15', area: 'Lengua' }, { titulo: 'Dentista', dia: '2026-12-16', area: 'Personal' }] })
+  assert.deepEqual(['Repaso de mates', 'Entregar redacción', 'Deberes mates', 'Dentista'].map(by), ['Matemáticas', 'Lengua', 'Matemáticas', undefined]); assert.equal(c.S.areas.length, 2)
+  c.setArea = (x, id) => { x.area = id || '-' }
+  T.run('editar', { ids: [c.S.items[0].id], area: 'lengua' }); assert.equal(by('Repaso de mates'), 'Lengua')
+  T.run('editar', { ids: [c.S.items[0].id], area: 'ninguna' }); assert.equal(c.S.items[0].area, '-')
+  assert.equal(T.needs('editar_area', { area: 'lengua', eliminar: true }).rule, 'areas'); assert.equal(T.needs('editar_area', { area: 'lengua', nombre: 'x' }), null)
 })

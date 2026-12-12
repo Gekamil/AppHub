@@ -1678,3 +1678,8 @@ html .host .next.free small{color:var(--onv)}
 .hfile img{box-sizing:border-box;border:1px solid var(--c3);border-radius:14px}
 @media (max-width:600px){.bub .hcard{min-width:min(320px,56vw)}.hcard .hrow{flex-wrap:wrap;row-gap:0}.hcard .hrow span{flex:1 1 55%}.hcard .hrow em{width:100%;padding-left:19px}.hcard .hrow svg+span+em{padding-left:32px}}
 .hub-un :is(.hplus,.icb[data-act="hub"])::after{left:auto;right:0}
+/* cambiar de área: ficha, formulario y mapa */
+.tagp[data-act]{border:none;cursor:pointer;font-family:var(--hub-font,Lexend),system-ui,sans-serif}.tagp[data-act]:hover{background:var(--c3)}.tagp svg{opacity:.7}
+.qtok .ar-dot{margin-right:4px}.nw{white-space:nowrap}
+.pp-new{display:flex;align-items:center;gap:12px;padding:6px 12px;color:var(--onv)}.pp-new input{flex:1;min-width:0;height:36px;border:none;border-radius:9px;background:var(--c1);padding:0 10px;color:var(--on);font:14px var(--hub-font,Lexend),sans-serif}
+.gn.drop .dot{stroke:var(--on);stroke-width:3;vector-effect:non-scaling-stroke}
