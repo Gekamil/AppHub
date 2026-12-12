@@ -35,3 +35,11 @@ test('lo suscrito no se sube y el orden de campos no cuenta como cambio', () => 
   const a = new Map([['t:1', { a: 1, b: 2 }]]), b = new Map([['t:1', { b: 2, a: 1 }]]), r = merge(a, { 't:1': 5 }, b, { 't:1': 5 })
   assert.ok(!r.toLocal && !r.toRemote)
 })
+
+test('editar un apunte sobre el mismo objeto cuenta como cambio y la nube no lo pisa', () => {
+  const note = { id: 'n1', b: 'viejo' }, prefs = { areas: [{ id: 'a1', n: 'Redes', notes: [note] }] }, m0 = { 'n:a1/n1': 100 }
+  const before = flatten({ prefs }), cloud = flatten({ prefs: JSON.parse(JSON.stringify(prefs)) })
+  note.b = 'nuevo'
+  const next = flatten({ prefs })
+  assert.equal(merge(next, stamp(before, next, m0, 200), cloud, m0).flat.get('n:a1/n1').b, 'nuevo')
+})

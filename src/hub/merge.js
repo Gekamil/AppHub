@@ -13,7 +13,8 @@ export function flatten({ tasks = [], calendars = [], roles = [], prefs = {} }) 
   for (const t of tasks || []) if (t && t.id != null && !subs.has(String(t.calendarId))) f.set('t:' + t.id, t)
   for (const c of calendars || []) if (c && c.id != null) { const { hubSynced, ...rest } = c; f.set('c:' + c.id, rest) }
   for (const r of roles || []) if (r && r.id != null) f.set('r:' + r.id, r)
-  for (const [k, v] of Object.entries(prefs || {})) {
+  // copia: los apuntes, notas y ajustes se editan sobre el mismo objeto; sin copiar, la foto anterior cambiaría con ellos y el cambio no se vería
+  for (const [k, v] of Object.entries(JSON.parse(JSON.stringify(prefs || {})))) {
     if (v === undefined) continue
     if (k === 'areas') {
       for (const a of v || []) {
