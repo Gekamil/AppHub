@@ -2,7 +2,7 @@
 // (Firestore admite 1 MB por documento). En el apunte solo queda la ficha {id, n, t, s}.
 import { putFile, getFile, dropFile, isGuestUser } from '../services/firebase'
 
-export const MAX_MB = 5
+export const MAX_MB = 15
 const urls = new Map(), busy = new Map()
 let dbp = null
 const db = () => (dbp = dbp || new Promise((ok, no) => {
@@ -43,6 +43,17 @@ async function upload(id, user) {
   if (!f || f.up) return
   try { await putFile(user, id, new Uint8Array(await f.blob.arrayBuffer()), f.blob.type); await run('readwrite', (s) => s.put({ ...f, up: true })) } catch (e) {} // se reintenta al abrir
 }
+// Lo que se saca de un archivo (miniatura, texto leído) se guarda a su lado. El texto de las páginas escaneadas cuesta
+// minutos de IA, así que ese sí va a la nube; lo demás se vuelve a sacar en cada dispositivo.
+export const side = (id, k) => run('readonly', (s) => s.get(id + '~' + k)).then((r) => r?.v, () => null)
+export async function setSide(id, k, v, user) {
+  await run('readwrite', (s) => s.put({ id: id + '~' + k, v })).catch(() => {})
+  if (user && !isGuestUser(user)) await putFile(user, id + 'x', new TextEncoder().encode(JSON.stringify(v)), 'application/json').catch(() => {})
+}
+export async function cloudSide(id, user) {
+  if (isGuestUser(user)) return null
+  try { const b = await getFile(user, id + 'x'); return b && JSON.parse(new TextDecoder().decode(b)) } catch (e) { return null }
+}
 export const urlNow = (id) => urls.get(id) || ''
 // de este dispositivo o, si no está, de la nube. null si no se puede abrir ahora
 export function fileURL(f, user) {
@@ -67,7 +78,7 @@ export async function tidy(used, user) {
   for (const [id, at] of Object.entries(g)) {
     if (used.has(id)) { delete g[id]; continue }
     if (Date.now() - at < 864e5) continue
-    try { if (!isGuestUser(user)) await dropFile(user, id); await run('readwrite', (s) => s.delete(id)); delete g[id] } catch (e) {}
+    try { if (!isGuestUser(user)) { await dropFile(user, id); await dropFile(user, id + 'x') } for (const k of ['', '~t', '~m']) await run('readwrite', (s) => s.delete(id + k)); delete g[id] } catch (e) {}
   }
   localStorage.setItem(GONE, JSON.stringify(g))
   for (const id of used) await upload(id, user).catch(() => {})

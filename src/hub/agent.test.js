@@ -39,7 +39,7 @@ test('bucle: usa herramientas, le llega el resultado y aguanta argumentos rotos'
   assert.equal(out, 'Listo'); assert.equal(seen[1].messages[2].content, 'ver_dias2026-12-14'); assert.match(seen[1].messages[3].content, /no válidos/)
   let k = 0; const end = await runAgent({ ask: async (b) => (b.tools ? { tool_calls: [{ id: 'x', function: { name: 'huecos', arguments: '{}' } }] } : { content: 'fin ' + k }), run: () => ++k, messages: [], max: 4 }); assert.equal(end, 'fin 3')
 })
-test('las herramientas se describen sin pasarse de tamaño', () => { assert.ok(JSON.stringify(DEFS).length < 10000); assert.equal(toNote('### T\n* a'), '# T\n• a') })
+test('las herramientas se describen sin pasarse de tamaño', () => { assert.ok(JSON.stringify(DEFS).length < 10800); assert.equal(toNote('### T\n* a'), '# T\n• a') })
 test('avisa de lo que coincide, del examen sin plan y de lo atrasado; el resumen lo cuenta', () => {
   const c = { ...ctx([ev(1, '2026-12-12', 16, 'Clase', { e: 18 }), ev(2, '2026-12-12', 17, 'Dentista'), ev(3, '2026-12-15', 10, 'Examen de redes'), { id: 4, day: '2026-12-10', t: 'Leer', ty: 'task' }]), free: () => ['de 12:00 a 16:00'], exPlan: () => [] }
   c.exams = () => c.S.items.filter((x) => /^Examen/.test(x.t))
@@ -58,12 +58,19 @@ test('no deja decir que algo está hecho si no se ha hecho', async () => {
   q = [null, { content: 'vale' }]; const sizes = []; assert.equal(await runAgent({ ask: async (b) => { sizes.push(b.messages.reduce((t, m) => t + m.content.length, 0)); const r = q.shift(); if (!r) throw new Error('grande'); return r }, run: () => {}, messages: [{ role: 'system', content: 's'.repeat(3000) }, { role: 'user', content: 'x'.repeat(40000) }] }), 'vale'); assert.ok(sizes[0] <= 16100 && sizes[1] <= 8100, sizes.join())
   q = [lie, lie]; assert.match(await runAgent({ ask: async () => q.shift(), run: () => {}, messages: [] }), /no se ha cambiado nada/)
 })
-test('varios archivos: un apunte por cada uno, en su asignatura y sin repetirse', () => {
-  const c = ctx(), T = makeTools(c); c.files = () => [{ id: 'f1', n: 'Tema 1.pdf' }, { id: 'f2', n: 'Tema 2.pdf' }]
-  const r = T.run('guardar_archivo', { area: 'redes' }), N = c.S.areas[0].notes
-  assert.deepEqual(r.todo.map((x) => x.f.id), ['f1', 'f2']); assert.equal(N.length, 2); assert.equal(N.find((x) => x.id === 'n1').b, 'capas'); assert.equal(N.find((x) => x.id === 'n1').files.length, 1)
-  N.forEach((x) => (x.b = 'ya escrito')); assert.deepEqual(T.run('guardar_archivo', { area: 'redes' }).todo, []); assert.equal(N[0].files.length, 1)
-  T.run('guardar_archivo', { area: 'Biología', apunte: 'Todo junto' }); assert.deepEqual([c.S.areas[1].n, c.S.areas[1].notes.length, c.S.areas[1].notes[0].files.length], ['Biología', 1, 2])
+test('varios archivos: cada uno es un elemento propio de su asignatura y no se repite', () => {
+  const c = ctx(), T = makeTools(c); c.files = () => [{ id: 'f1', n: 'Tema 1.pdf', s: 10 }, { id: 'f2', n: 'Tema 2.pdf', s: 20 }]
+  const r = T.run('guardar_archivo', { area: 'redes', escribir_apuntes: true }), N = () => c.S.areas[0].notes
+  assert.deepEqual([N().length, r.todo.length, N().filter((x) => x.doc).map((x) => x.t).sort()], [3, 2, ['Tema 1', 'Tema 2']]); assert.equal(N().find((x) => x.id === 'n1').files, undefined)
+  c.files = () => [{ id: 'f9', n: 'Tema 1.pdf', s: 10 }]; assert.match(T.run('guardar_archivo', { area: 'redes' }).o, /no se ha duplicado/); assert.equal(N().length, 3)
+  const d = N().find((x) => x.doc); assert.match(T.run('escribir_apunte', { id: d.id, texto: 'x' }).o, /es un archivo/); assert.equal(d.b, '')
+  T.run('guardar_archivo', { area: 'Biología', apunte: 'Todo junto' }); assert.deepEqual([c.S.areas[1].n, c.S.areas[1].notes.length, c.S.areas[1].notes[0].doc], ['Biología', 1, undefined])
+})
+test('sobre los apuntes no contesta de memoria', async () => {
+  const R = [{ content: 'De memoria (p. 2)' }, { content: 'Con apuntes (p. 7)' }], saw = []
+  const opt = { ask: async (b) => { saw.push(b.messages.at(-1).content); return R.shift() }, run: async () => '', messages: [{ role: 'user', content: 'q' }] }
+  assert.equal(await runAgent({ ...opt, ground: async () => 'Fragmento p. 7' }), 'Con apuntes (p. 7)'); assert.match(saw[1], /Fragmento p\. 7/)
+  R.push({ content: 'Mañana nada' }); assert.equal(await runAgent({ ...opt, ground: async () => null }), 'Mañana nada')
 })
 test('el día es el que ha dicho el usuario: si no cuadra, se devuelve una vez sin crear nada', () => {
   for (const [t, d] of [['el lunes a las seis', [1]], ['el miércoles y el sábado', [3, 6]], ['mañana por la mañana', [0]], ['pasado mañana', [1]], ['esta tarde', [6]], ['a las 8 de la mañana', []], ['los martes', [2]]]) assert.deepEqual([...saidDays(norm(t), '2026-12-12')].sort(), d, t)

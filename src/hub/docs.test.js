@@ -1,0 +1,40 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange } from './docs.js'
+
+const it = (str, h, y, hasEOL = true) => ({ str, transform: [h, 0, 0, h, 0, y], hasEOL })
+const page = (t, n, ...body) => linesOf([it('Biología 2º', 8, 800), it(t, 18, 760), ...body.map((b, i) => it(b, 11, 700 - i * 14)), it('Página ' + n, 8, 20)])
+
+test('saca los apartados por el tamaño de letra y quita cabeceras y pies', () => {
+  assert.deepEqual(linesOf([it('Hola ', 11, 100, false), it('mundo', 11, 100, false), it('otra', 11, 80)]).map((l) => l.s), ['Hola mundo', 'otra'])
+  const P = pagesOf([page('La célula', 1, 'La célula es la unidad básica de los seres vivos.', '1.2 Orgánulos celulares', 'Los orgánulos son partes de la célula.'), page('La mitosis', 2, 'La mitosis divide el núcleo en dos iguales.'), page('La meiosis', 3, 'La meiosis produce cuatro células haploides.'), page('La meiosis', 4, 'Ocurre en las gónadas de los animales.')])
+  assert.equal(P[1], '# La mitosis\nLa mitosis divide el núcleo en dos iguales.')
+  assert.deepEqual(sections(P), [{ t: 'La célula', p: 1 }, { t: '1.2 Orgánulos celulares', p: 1 }, { t: 'La mitosis', p: 2 }, { t: 'La meiosis', p: 3 }])
+  const C = chunks({ n: 'Tema 1', ref: ['a', 'n'], pages: P })
+  assert.deepEqual([rank(C, '¿dónde ocurre la meiosis?')[0].p, rank(C, 'orgánulo')[0].t.includes('1.2 Orgánulos'), rank(C, 'volcanes').length], [4, true, 0])
+})
+test('las citas inventadas se quitan y las buenas se quedan', () => {
+  const P = new Set([7])
+  assert.equal(honest('El trust fusiona empresas.\n\n*(Tema 3, p. 2)*', P), 'El trust fusiona empresas.')
+  assert.equal(honest('Lo pactan (Tema 3, p. 7) y ya (son dos).', P), 'Lo pactan (Tema 3, p. 7) y ya (son dos).')
+  const c = { n: 'Tema 3', s: '3.6 Monopolios', t: 'El cártel pacta precios, el trust fusiona empresas y el holding controla acciones.' }
+  assert.equal(covers(c, '¿qué diferencia hay entre trust y holding?') > 0.6, true); assert.equal(covers(c, 'qué tengo mañana por la tarde') < 0.3, true)
+})
+test('detecta los nombres que no estaban en el original', () => assert.deepEqual(strange('# Siderurgia\n- **1709**: **Abram Darwin** usó coque y Henry Cort la locomotORA', 'Abraham Darby empleó coque; Henry Cort; la locomotora'), ['Darwin']))
+test('sabe de qué documento hablas', () => {
+  const N = ['Tema 3 Revolución Industrial', 'Tema 13 La Guerra Fría', 'Guerra Civil escaneado']
+  assert.deepEqual(['Resumen Tema 3', 'resumen del tema 13', 'resume la guerra civil', 'resumen del tema 5', 'Plan de estudio semanal', 'Lista de la compra'].map((t) => docIn(t, N)), [0, 1, 2, null, null, null])
+})
+test('un texto largo se trocea sin perder nada y el test lo recorre entero', () => {
+  const C = chunks({ n: 'x', pages: Array.from({ length: 40 }, (_, i) => `# Parte ${i}\n` + `frase número ${i} con contenido suficiente. `.repeat(30)) })
+  assert.ok(C.every((c) => c.t.length <= 901)); assert.ok(C.reduce((s, c) => s + c.t.length, 0) > 40 * 1200)
+  const G = spread(C, 3), ps = G.flat().map((c) => c.p); assert.equal(G.length, 3); assert.ok(Math.min(...ps) < 3 && Math.max(...ps) > 35)
+  assert.ok(G.every((g) => g.reduce((s, c) => s + c.t.length, 0) <= 5400)); assert.equal(spread(C.slice(0, 1), 3).length >= 1, true)
+})
+test('del test solo pasan las preguntas bien hechas y que están en los apuntes', () => {
+  const F = [{ n: 'Tema 5', ref: ['a', 'n'], p: 3, s: '', t: 'La meiosis produce cuatro células haploides a partir de una diploide.' }], k = 'produce cuatro células haploides'
+  const ok = { q: '¿Cuántas células produce la meiosis?', o: ['Cuatro', 'Dos', 'Una', 'Ocho'], c: 0, x: 'Son cuatro.', f: 1, k }
+  const r = readQuiz('```json\n' + JSON.stringify({ p: [ok, ok, { ...ok, q: 'b', c: 7 }, { ...ok, q: 'c', o: ['Dos', 'dos', 'a', 'b'] }, { ...ok, q: 'd', k: 'los volcanes expulsan lava ardiente' }, { ...ok, q: 'e', o: ['x'] }] }) + '\n```', 'test', F)
+  assert.equal(r.length, 1); assert.equal(r[0].o[r[0].c], 'Cuatro'); assert.deepEqual(r[0].s, ['a', 'n', 3, 'Tema 5'])
+  assert.equal(readQuiz('{"p":[{"q":"Meiosis","r":"División en cuatro","f":9,"k":"' + k + '"}]}', 'tarjetas', F)[0].r, 'División en cuatro'); assert.deepEqual(readQuiz('no sé', 'vf', F), [])
+})

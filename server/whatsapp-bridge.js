@@ -1230,9 +1230,9 @@ export function applyBridgeActions(actions, source = 'whatsapp') {
 }
 
 // Llamada resiliente a Groq con failover automático de modelos ante 429
-async function callGroqWithFallback(payload) {
+async function callGroqWithFallback(payload, strong = false) {
   // cada modelo tiene su propio cupo por minuto
-  const models = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant']
+  const models = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'].slice(0, strong ? 3 : 5) // los dos pequeños cambian nombres y datos al resumir
   let lastError = null, wait = Infinity
 
   for (const model of models) {
@@ -2859,11 +2859,11 @@ function handleBaileysRoute(req, res, pathname, parsedUrl) {
     req.on('data', (chunk) => { body += chunk; if (body.length > 3e6) req.destroy() }) // hasta 3 fotos reducidas
     req.on('end', async () => {
       try {
-        const { messages = [], temperature = 0.2, max_tokens = 850, jsonMode = false, tools } = JSON.parse(body || '{}')
+        const { messages = [], temperature = 0.2, max_tokens = 850, jsonMode = false, tools, strong } = JSON.parse(body || '{}')
         const payload = { messages: Array.isArray(messages) ? messages : [], temperature, max_tokens: Math.min(2000, +max_tokens || 850) }
         if (jsonMode) payload.response_format = { type: 'json_object' }
         if (Array.isArray(tools) && tools.length) { payload.tools = tools; payload.tool_choice = 'auto' }
-        const r = await callGroqWithFallback(payload), m = r.choices?.[0]?.message || {}
+        const r = await callGroqWithFallback(payload, strong === true), m = r.choices?.[0]?.message || {}
         send(200, { success: true, content: m.content || '', tool_calls: m.tool_calls || [], model: r.model })
       } catch (err) {
         console.warn('[IA]:', err.message)
