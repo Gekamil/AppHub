@@ -1629,3 +1629,52 @@ html .host .next.free small{color:var(--onv)}
 .lrow .pi{background:var(--c2);color:var(--on)}
 .lt{flex:1;min-width:0;display:flex;flex-direction:column}.lt small{font-size:12.5px;color:var(--onv);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hub-live{max-height:46vh;overflow-y:auto}
+
+/* ---------- Hub: conversación continua, tareas y lo creado ---------- */
+.msg,.hfiles{animation:none}.msg.new,.hfiles.new{animation:pop .4s var(--sp) both}
+.hubtabs{margin:12px 16px 0;flex-shrink:0}
+.hubtabs button i{font-style:normal;font-size:12px;font-weight:600;min-width:18px;height:18px;line-height:18px;padding:0 5px;border-radius:9px;background:var(--err);color:#fff;margin-left:6px;display:inline-block}
+.hubtabs button i:empty{display:none}
+.hday{text-align:center;font-size:13px;color:var(--onv);margin:6px 0 0}
+.msg .bub{min-width:0;overflow-wrap:anywhere}
+.bub .rich h3{font-size:15px;font-weight:600;margin:8px 0 2px}.bub .rich h3:first-child{margin-top:0}
+.bub .rich ul{margin:4px 0;padding-left:18px;list-style:disc}.bub .rich li{margin:2px 0}
+.bub .hcard{min-width:min(320px,64vw);padding:6px;gap:0}
+.hcard .hrow{display:flex;width:100%;min-height:42px;border:none;background:none;color:inherit;text-align:left;padding:6px 8px;border-radius:10px;cursor:pointer}
+.hcard .hrow:hover{background:var(--c1)}html.dark .hcard .hrow:hover{background:var(--c3)}
+.hcard .hrow svg{color:var(--onv);flex-shrink:0}
+.hcard .hc-n{font-size:13px;color:var(--onv);padding:4px 8px 6px}
+.bub .hacts,.hbox .hacts{margin-top:10px}.hacts button{min-height:36px}.hacts button:disabled{opacity:.6}
+.hc-st{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--onv);margin-top:6px}.bub>.hc-st:first-child{margin:0 0 4px}
+.hstep{display:flex;align-items:center;gap:10px;color:var(--onv);font-size:14px}
+.hsg{display:flex;flex-wrap:wrap;gap:8px;padding-left:38px}
+.hsg button{min-height:38px;padding:6px 14px;border-radius:19px;border:1px solid var(--olv);background:none;font-size:14px;color:var(--on);text-align:left}
+.hsg button:hover{background:var(--c1)}
+.hfiles{display:flex;flex-wrap:wrap;gap:8px}.hfiles.me{align-self:flex-end;justify-content:flex-end;max-width:86%}
+.hfile{position:relative;display:inline-flex}.hfile>button:first-child{border:none;padding:0;background:var(--c2);border-radius:14px;overflow:hidden;color:var(--on)}
+.hfile img{display:block;width:120px;height:120px;object-fit:cover}
+.hfile .hf-d{display:flex;align-items:center;gap:8px;height:44px;padding:0 14px!important;font-size:14px;max-width:230px}
+.hf-d span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-att{display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px 0;flex-shrink:0}.hub-att:empty{display:none}
+.hub-att .hfile img{width:56px;height:56px}
+.hf-x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:none;background:var(--on);color:var(--s);display:grid;place-items:center;padding:0}
+.ov.hub .hub-att+.hub-in{border-top:1px solid var(--line)}
+.hub-in .icb{flex-shrink:0}
+.hub.rec .send{background:var(--err);color:#fff;animation:recp 1.6s ease-in-out infinite}
+@keyframes recp{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--err) 18%,transparent)}}
+.hub-body .sec-h{margin:6px 0 -2px}.hub-body .sec-h h2{font-size:16px}
+.hlist{display:flex;flex-direction:column;gap:6px}
+.htask{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 12px;border-radius:14px;background:var(--c1);border:none;text-align:left;font-size:15px;color:var(--on)}
+.htask.top{align-items:flex-start}.htask>svg{flex-shrink:0;color:var(--onv);margin-top:1px}
+.htask>span:not(.typing){flex:1;min-width:0;line-height:1.4;overflow-wrap:anywhere}.htask .off{opacity:.55}
+.htask small{display:block;font-size:13px;color:var(--onv)}.htask .hprev{margin-top:2px}
+.htask>button:not(.sw):not(.icb){height:34px;padding:0 12px;border:none;border-radius:17px;background:var(--c3);color:var(--on);font-size:13px;font-weight:500;flex-shrink:0}
+.hbox{background:var(--c1);border-radius:16px;padding:14px;font-size:15px}
+.hub-h{height:40px;border:1px solid var(--c3);border-radius:10px;background:var(--s);color:var(--on);padding:0 10px;font-size:16px}
+.tt.mem{white-space:normal;font-weight:400}.set .sr.wrap{flex-wrap:wrap}
+.hub-un :is(.hubbtn,.hubpill,.sfield,.hplus,.icb[data-act="hub"]){position:relative}
+.hub-un :is(.hubbtn,.hubpill,.sfield,.hplus,.icb[data-act="hub"])::after{content:'';position:absolute;top:2px;left:28px;width:10px;height:10px;border-radius:50%;background:var(--err);border:2px solid var(--s)}
+@media (prefers-reduced-motion:reduce){.hub.rec .send,.msg.new{animation:none}}
+.hfile img{box-sizing:border-box;border:1px solid var(--c3);border-radius:14px}
+@media (max-width:600px){.bub .hcard{min-width:min(320px,56vw)}.hcard .hrow{flex-wrap:wrap;row-gap:0}.hcard .hrow span{flex:1 1 55%}.hcard .hrow em{width:100%;padding-left:19px}.hcard .hrow svg+span+em{padding-left:32px}}
+.hub-un :is(.hplus,.icb[data-act="hub"])::after{left:auto;right:0}

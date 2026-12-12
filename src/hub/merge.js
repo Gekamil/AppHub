@@ -63,7 +63,7 @@ export function merge(local, lm, remote, rm, now = Date.now()) {
     const useLocal = a > b || (a === b && hasL && !hasR)
     const has = useLocal ? hasL : hasR, v = useLocal ? local.get(k) : remote.get(k), ts = Math.max(a, b)
     if (has) flat.set(k, v)
-    if (ts && (has || now - ts < KEEP_DELETED)) meta[k] = ts
+    if (ts && (has || now - ts < (k.startsWith('l:chat/') ? KEEP_DELETED / 12 : KEEP_DELETED))) meta[k] = ts
     if (has !== hasL || (has && stable(v) !== stable(local.get(k)))) toLocal = true
     if (has !== hasR || (has && stable(v) !== stable(remote.get(k)))) toRemote = true
     if (a > b) toRemote = true

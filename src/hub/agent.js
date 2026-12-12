@@ -1,0 +1,266 @@
+// Hub como agente: la IA decide qué herramientas usar, se ejecutan aquí sobre tus datos y vuelve a pensar con el resultado.
+// Sin interfaz: `c` (el contexto) lo pone engine.js, así se prueba con node --test.
+import { K, FK, addD } from './dates.js'
+
+const TYPE = { s: 'string', n: 'number', b: 'boolean' }
+// "s! texto" = cadena obligatoria; "s[] texto" = lista de cadenas; un objeto = lista de objetos
+const schema = (o) => {
+  const properties = {}, required = []
+  for (const [k, v] of Object.entries(o)) {
+    if (typeof v === 'object') { properties[k] = { type: 'array', items: schema(v) }; required.push(k); continue }
+    const [, t, arr, req, d] = v.match(/^(\w)(\[\])?(!)?\s*(.*)$/)
+    properties[k] = { ...(arr ? { type: 'array', items: { type: TYPE[t] } } : { type: TYPE[t] }), ...(d ? { description: d } : {}) }
+    if (req) required.push(k)
+  }
+  return { type: 'object', properties, required }
+}
+const ITEM = { titulo: 's!', tipo: 's tarea o evento', dia: 's! AAAA-MM-DD', hora: 's HH:MM; ponla siempre que se sepa, también en entregas', lugar: 's aula o sitio', duracion_min: 'n', rol: 's', area: 's', nota: 's', importante: 'b', aviso: 's No, 5 min, 10 min, 30 min o 1 h', repetir: 's dia, semana, mes o ano', dias_semana: 'n[] 0 domingo a 6 sábado', hasta: 's AAAA-MM-DD, fin de la repetición' }
+const SPEC = [
+  ['buscar', 'Busca en calendario, apuntes, notas y áreas. Devuelve ids.', { texto: 's!' }],
+  ['ver_dias', 'Tareas y eventos entre dos días (máx. 31), con sus ids.', { desde: 's! AAAA-MM-DD', hasta: 's' }],
+  ['huecos', 'Ratos libres de 8 a 22 h entre dos días (máx. 14).', { desde: 's!', hasta: 's' }],
+  ['crear', 'Crea tareas o eventos.', { elementos: ITEM }],
+  ['editar', 'Cambia elementos: mover, renombrar, completar… Solo lo que se indique.', { ids: 's[]!', titulo: 's', dia: 's AAAA-MM-DD', mover_dias: 'n desplaza cada uno', hora: 's HH:MM', quitar_hora: 'b', duracion_min: 'n', hecho: 'b', importante: 'b', lugar: 's', nota: 's', aviso: 's', toda_la_serie: 'b si se repite, cambiar también los siguientes' }],
+  ['borrar_apunte', 'Elimina un apunte. Se pide permiso solo.', { id: 's!' }],
+  ['borrar', 'Elimina tareas o eventos. Se pide permiso solo.', { ids: 's[]!', toda_la_serie: 'b' }],
+  ['organizar', 'Coloca las tareas sin hora de hoy en los huecos libres.', {}],
+  ['ver_areas', 'Asignaturas con sus apuntes, evaluaciones, media y exámenes.', { area: 's solo una' }],
+  ['crear_area', 'Crea una asignatura o proyecto.', { nombre: 's!' }],
+  ['leer_apunte', 'Texto completo de un apunte.', { id: 's!' }],
+  ['escribir_apunte', 'Crea un apunte (resumen, esquema, plan…) o añade a uno con id. Texto: # título, - lista, **negrita**.', { id: 's', area: 's', titulo: 's', texto: 's', tareas: 's[]', reemplazar: 'b sustituye el texto que había' }],
+  ['poner_nota', 'Guarda una evaluación con su peso y nota.', { area: 's!', evaluacion: 's!', peso: 'n en %', nota: 'n sobre 10' }],
+  ['preparar_examen', 'Temas y plan de repaso de un examen que ya está en el calendario.', { id: 's!', temas: 's[]', frecuencia: 's diaria, alterna o laborables', minutos: 'n', crear_plan: 'b' }],
+  ['noticias', 'Titulares de hoy.', { tema: 's' }],
+  ['recordar', 'Guarda algo estable sobre el usuario para siempre.', { texto: 's!' }],
+  ['olvidar', 'Borra un recuerdo.', { id: 's!' }],
+  ['rutina', 'Programa algo que harás cada día o ciertos días a una hora, o quita una rutina con su id.', { instruccion: 's qué harás, en segunda persona', hora: 's HH:MM', dias_semana: 'n[]', quitar_id: 's' }],
+  ['ajustes', 'Cambia ajustes de la app.', { tema: 's claro, oscuro o sistema', resumen_manana: 'b', hora_resumen: 'n', avisos_cada_horas: 'n 0 los apaga', pausar_dias: 'n' }],
+  ['guardar_archivo', 'Guarda en un apunte los archivos adjuntos del último mensaje.', { area: 's!', apunte: 's título' }],
+]
+export const DEFS = SPEC.map(([name, description, p]) => ({ type: 'function', function: { name, description, parameters: schema(p) } }))
+const MUT = new Set(['crear', 'editar', 'borrar', 'borrar_apunte', 'organizar', 'crear_area', 'escribir_apunte', 'poner_nota', 'preparar_examen', 'guardar_archivo'])
+export const changes = (name) => MUT.has(name)
+
+// permisos que se pueden dar para siempre
+export const RULES = { borrar: 'Eliminar eventos, tareas y apuntes', muchos: 'Crear o cambiar más de 10 cosas de golpe', reescribir: 'Reescribir apuntes que ya tenías', compartido: 'Cambiar calendarios compartidos' }
+
+const dayOf = (v) => (/^\d{4}-\d\d-\d\d$/.test(v || '') && K(FK(v)) === v ? v : null)
+const hourOf = (v) => { const m = String(v ?? '').match(/^(\d{1,2})[:.h]?(\d{2})?$/); return m && +m[1] < 24 && +(m[2] || 0) < 60 ? +m[1] + +(m[2] || 0) / 60 : null }
+const ALARM = { 5: '5 min', 10: '10 min', 30: '30 min', 1: '1 h', 60: '1 h' }
+const alarmOf = (v) => (/^no/i.test(v || '') ? 'No' : ALARM[parseInt(v, 10)])
+const WDS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+const REP = { dia: 'd', diario: 'd', semana: 'w', semanal: 'w', mes: 'm', mensual: 'm', ano: 'y', año: 'y' }
+const list = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v])
+const some = (xs, f = (x) => x.t) => xs.slice(0, 3).map(f).join(', ') + (xs.length > 3 ? ` y ${xs.length - 3} más` : '')
+// markdown de la IA al formato de los apuntes
+export const toNote = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t:|-]*-{2,}[ \t:|-]*(\n|$)/gm, '').replace(/^[ \t]*\|(.+)\|[ \t]*$/gm, (_, r) => '- ' + r.split('|').map((x) => x.trim()).filter(Boolean).join(', ')).replace(/^#{1,6}\s+/gm, '# ').replace(/^(\s*)[-*]\s+/gm, '• ').replace(/__(.+?)__/g, '**$1**').trim()
+
+export function makeTools(c) {
+  const { norm, fmt } = c
+  const byId = (id) => c.S.items.find((x) => String(x.id) === String(id).replace(/^#/, ''))
+  const role = (v) => v && c.S.roles.find((r) => norm(r.n) === norm(v) || norm(r.n).includes(norm(v)))?.id
+  const area = (v) => { const n = norm(v || '').trim(), A = c.S.areas || []; return n ? A.find((a) => a.id === v || norm(a.n) === n) || A.find((a) => norm(a.n).includes(n) || n.includes(norm(a.n))) : null }
+  const noArea = (v) => ({ o: `No existe el área "${v || ''}". Hay: ${(c.S.areas || []).map((a) => a.n).join(', ') || 'ninguna'}. Usa crear_area si hace falta.` })
+  const row = (x) => `#${x.id} ${x.day} ${WDS[FK(x.day).getDay()]} ${x.s != null ? fmt(x.s) + '-' + fmt(x.e) : x.ty === 'task' ? 'sin hora' : 'todo el día'} "${x.t}" ${x.ty === 'task' ? (x.done ? 'tarea HECHA' : x.day < c.TK ? 'tarea ATRASADA' : 'tarea') : 'evento'}${x.rep ? ', se repite' : ''}${x.imp ? ', importante' : ''}${x.sub ? ', en ' + x.sub : ''}`
+  const rows = (xs, max = 45) => xs.slice(0, max).map(row).join('\n') + (xs.length > max ? `\n… y ${xs.length - max} más` : '')
+  const span = (a, max) => { const d0 = dayOf(a.desde) || c.TK, d1 = dayOf(a.hasta) || d0, out = []; for (let d = FK(d0); K(d) <= d1 && out.length < max; d = addD(d, 1)) out.push(K(d)); return out }
+  const picked = (a) => { const xs = list(a.ids).map(byId).filter(Boolean); return a.toda_la_serie ? [...new Set(xs.flatMap((x) => c.seriesOf(x).filter((y) => y.day >= (x.day < c.TK ? x.day : c.TK))))] : [...new Set(xs)] }
+  const clash = (x) => (x.s == null ? null : c.onDay(x.day).find((y) => y !== x && y.s != null && !y.done && y.s < x.e && y.e > x.s))
+
+  const run = {
+    buscar(a) {
+      const r = c.search(a.texto || '')
+      return { o: [r.items.length && 'Calendario:\n' + rows(r.items, 15), r.notes.length && 'Apuntes:\n' + r.notes.slice(0, 8).map((z) => `apunte ${z.n.id} "${z.n.t || 'Sin título'}" (${z.a.n}): ${z.x}`).join('\n'), r.grades.length && 'Notas:\n' + r.grades.slice(0, 8).map((z) => `${z.a.n}, ${z.g.n}: ${z.g.g || 'sin nota'} (${z.g.w || '?'} %)`).join('\n'), r.areas.length && 'Áreas: ' + r.areas.map((z) => z.n).join(', ')].filter(Boolean).join('\n') || 'Nada encontrado.' }
+    },
+    ver_dias(a) { const ds = span(a, 31), xs = ds.flatMap((k) => c.onDay(k).sort((p, q) => (p.s ?? 30) - (q.s ?? 30))); return { o: xs.length ? rows(xs) : 'Nada en esos días.', ids: xs.map((x) => x.id) } },
+    huecos(a) { return { o: span(a, 14).map((k) => `${k} ${WDS[FK(k).getDay()]}: ${c.free(k).join(', ') || 'sin huecos'}`).join('\n') } },
+    crear(a) {
+      const out = [], ids = [], bad = [], made = []
+      for (const e of list(a.elementos).slice(0, 60)) {
+        const day = dayOf(e.dia), t = String(e.titulo || '').trim()
+        if (!day || !t) { bad.push(`"${t || '?'}": día no válido (${e.dia})`); continue }
+        const s = hourOf(e.hora), ar = area(e.area), r = role(e.rol) || ar?.r || c.guessRole(t), dur = e.duracion_min > 0 ? e.duracion_min / 60 : null
+        const ty = /^ev/i.test(e.tipo || '') || (!e.tipo && s != null) ? 'ev' : 'task', rep = REP[norm(e.repetir || '')]
+        const f = { day, t: t[0].toUpperCase() + t.slice(1, 200), r, ty, cal: c.calFor(r), notes: e.nota || undefined, imp: e.importante || undefined, alarm: alarmOf(e.aviso), area: ar?.id, sub: String(e.lugar || '').slice(0, 120), ...(s != null ? { s, e: Math.min(24, s + (dur || 1)) } : { dur: dur || 0.5 }) }
+        const same = c.S.items.find((x) => x.day === day && norm(x.t) === norm(t) && (x.s ?? null) === s)
+        if (same) { ids.push(same.id); out.push(row(same) + ' (ya existía, no se ha duplicado)'); continue }
+        let x
+        if (rep) { const wd = list(e.dias_semana).map(Number).filter((d) => d >= 0 && d < 7), ser = c.putSeries({ ...f, rep, ...(rep === 'w' && wd.length ? { wd: [...new Set(wd)].sort() } : {}), ...(dayOf(e.hasta) ? { until: e.hasta } : {}) }); x = ser[0]; if (!x) { bad.push(`"${t}": ningún día encaja con la repetición`); continue } } else { x = c.clean({ id: c.uid(), o: 99, ...f }); c.S.items.push(x); c.fresh(x.id) }
+        ids.push(x.id); made.push(x)
+        const k = clash(x)
+        out.push(row(x) + (k ? ` (coincide con "${k.t}" a las ${fmt(k.s)})` : ''))
+      }
+      return { o: [out.length && 'Creado:\n' + out.join('\n'), bad.length && 'No creado: ' + bad.join('; ')].filter(Boolean).join('\n') || 'Nada que crear.', ids, log: made.length ? 'Creado: ' + some(made) : '' }
+    },
+    editar(a) {
+      const xs = picked(a), day = dayOf(a.dia), s = hourOf(a.hora), many = a.toda_la_serie
+      if (!xs.length) return { o: 'Esos ids no existen. Usa buscar o ver_dias.' }
+      if (a.dia && !day) return { o: 'Día no válido, usa AAAA-MM-DD.' }
+      const past = xs.find((x) => { const ex = x.exam && byId(x.exam), to = day || (a.mover_dias ? K(addD(FK(x.day), Math.round(a.mover_dias))) : null); return ex && to >= ex.day })
+      if (past && !many) return { o: `No cambiado: "${past.t}" es un repaso y quedaría el día del examen (${byId(past.exam).day}) o después. Elige un día anterior.` }
+      for (const x of xs) {
+        if (a.titulo) x.t = String(a.titulo).slice(0, 200)
+        const to = !many && day ? day : !many && a.mover_dias ? K(addD(FK(x.day), Math.round(a.mover_dias))) : null
+        if (!many && x.rep && (to || s != null || a.quitar_hora || a.titulo)) c.alone(x) // deja de formar parte de la serie
+        if (to) x.day = to
+        const d = a.duracion_min > 0 ? a.duracion_min / 60 : x.s != null ? x.e - x.s : x.dur || (x.ty === 'task' ? 0.5 : 1)
+        if (a.quitar_hora) { delete x.s; delete x.e; x.dur = d } else if (s != null || (x.s != null && a.duracion_min > 0)) { x.s = s ?? x.s; x.e = Math.min(24, x.s + d); delete x.dur } else if (a.duracion_min > 0) x.dur = d
+        if (typeof a.hecho === 'boolean') { x.done = a.hecho; x.prog = 0 }
+        if (typeof a.importante === 'boolean') { if (a.importante) x.imp = true; else delete x.imp }
+        if (a.lugar) x.sub = String(a.lugar).slice(0, 120)
+        if (a.nota) x.notes = [x.notes, a.nota].filter(Boolean).join('\n')
+        if (alarmOf(a.aviso)) x.alarm = alarmOf(a.aviso)
+        c.fresh(x.id)
+      }
+      const k = xs.length === 1 && clash(xs[0])
+      return { o: 'Cambiado:\n' + rows(xs, 12) + (k ? `\nOjo: coincide con "${k.t}" a las ${fmt(k.s)}` : ''), ids: xs.slice(0, 12).map((x) => x.id), log: `${a.hecho === true ? 'Completado' : day || a.mover_dias || s != null ? 'Movido' : 'Cambiado'}: ${some(xs)}` }
+    },
+    borrar(a) {
+      const xs = new Set(picked(a))
+      if (!xs.size) return { o: 'Esos ids no existen.' }
+      const left = a.toda_la_serie ? [...xs].flatMap((x) => c.seriesOf(x)).filter((y) => !xs.has(y)) : [], first = [...xs].reduce((m, x) => (x.day < m ? x.day : m), '9')
+      c.S.items = c.S.items.filter((x) => !xs.has(x))
+      if (left.length) c.endBefore([...new Set(left)], first)
+      return { o: `Eliminado: ${[...xs].map((x) => x.t).slice(0, 20).join(', ')}`, log: 'Eliminado: ' + some([...xs]) }
+    },
+    borrar_apunte(a) { const f = c.notes().find(([, n]) => n.id === a.id); if (!f) return { o: 'No existe ese apunte.' }; const [z, n] = f; z.notes = z.notes.filter((q) => q.id !== n.id); c.forget((n.files || []).map((q) => q.id)); return { o: `Apunte "${n.t}" eliminado.`, log: 'Apunte eliminado: ' + (n.t || 'Sin título') } },
+    organizar() { const n = c.organize(); return { o: n ? `${n} tareas colocadas:\n` + rows(c.onDay(c.TK).filter((x) => x.ty === 'task' && x.s != null && !x.done)) : 'No había tareas sin hora para hoy, o no caben.', log: n ? `Colocadas ${n} tareas en tus huecos de hoy` : '' } },
+    ver_areas(a) {
+      const A = a.area ? [area(a.area)].filter(Boolean) : c.S.areas || []
+      if (!A.length) return a.area ? noArea(a.area) : { o: 'No hay áreas creadas.' }
+      return { o: A.map((z) => `${z.n}. Apuntes: ${(z.notes || []).map((n) => `${n.id} "${n.t || 'Sin título'}"`).join(', ') || 'ninguno'}. Notas: ${(z.grades || []).map((g) => `${g.n || 'Evaluación'} ${g.w || '?'} % = ${g.g || 'pendiente'}`).join('; ') || 'ninguna'}. ${c.gradeText(z)} Exámenes: ${c.exams().filter((x) => c.exArea(x) === z).map((x) => `#${x.id} ${x.t} ${x.day}, ${c.exPlan(x).length} repasos`).join('; ') || 'ninguno'}.`).join('\n') }
+    },
+    crear_area(a) { const n = String(a.nombre || '').trim(); if (!n) return { o: 'Falta el nombre.' }; if (area(n) && norm(area(n).n) === norm(n)) return { o: 'Ya existe.' }; c.S.areas = [...(c.S.areas || []), { id: 'a' + c.uid(), n, r: c.guessRole(n), kw: '' }]; return { o: `Área "${n}" creada.`, log: 'Área nueva: ' + n } },
+    leer_apunte(a) { const f = c.notes().find(([, n]) => n.id === a.id); if (!f) return { o: 'No existe ese apunte. Usa ver_areas o buscar.' }; const n = f[1]; return { o: `"${n.t}" (${f[0].n})\n${n.b}\nTareas: ${n.items.map((t) => (t.done ? '[x] ' : '[ ] ') + t.t).join('; ') || 'ninguna'}\nEnlaces: ${n.links.map((l) => l.u).join(' ') || 'ninguno'}`.slice(0, 7000) } },
+    escribir_apunte(a) {
+      let f = a.id ? c.notes().find(([, n]) => n.id === a.id) : null
+      if (a.id && !f) return { o: 'No existe ese apunte.' }
+      const isNew = !f
+      if (!f) { const z = area(a.area); if (!z) return noArea(a.area); const n = { id: 'n' + c.uid(), t: String(a.titulo || 'Apunte').slice(0, 120), b: '', items: [], links: [], conn: [], ai: 1 }; z.notes = [n, ...(z.notes || [])]; f = [z, n] }
+      const [z, n] = f, txt = toNote(a.texto)
+      if (!isNew && a.titulo) n.t = a.titulo
+      if (txt) n.b = a.reemplazar || !n.b.trim() ? txt : n.b.trimEnd() + '\n\n' + txt
+      list(a.tareas).forEach((t) => c.addTask({ a: z.id, n: n.id }, String(t)))
+      n.at = Date.now()
+      return { o: `Guardado en ${z.n}, apunte ${n.id} "${n.t}".`, note: [z.id, n.id], log: (isNew ? 'Apunte nuevo: ' : 'Apunte actualizado: ') + n.t }
+    },
+    poner_nota(a) {
+      const z = area(a.area); if (!z) return noArea(a.area)
+      let g = (z.grades || []).find((q) => norm(q.n || '') === norm(a.evaluacion)) || (z.grades || []).find((q) => norm(q.n || '').includes(norm(a.evaluacion)))
+      if (!g) { g = { id: 'g' + c.uid(), n: a.evaluacion, w: '', g: '', items: [] }; z.grades = [...(z.grades || []), g] }
+      const ok = (v, m) => typeof v === 'number' && v >= 0 && v <= m
+      if (ok(a.peso, 100)) g.w = String(a.peso).replace('.', ',')
+      if (ok(a.nota, 10)) g.g = String(a.nota).replace('.', ',')
+      return { o: `${z.n}, ${g.n}: ${g.w || '?'} %, nota ${g.g || 'pendiente'}. ${c.gradeText(z)}`, log: `Nota de ${z.n}: ${g.n}${g.g ? ' ' + g.g : ''}` }
+    },
+    preparar_examen(a) {
+      const x = byId(a.id); if (!x) return { o: 'No existe ese examen. Búscalo o créalo antes.' }
+      const f = {}, fr = norm(a.frecuencia || '')
+      if (list(a.temas).length) f.topics = list(a.temas).map(String)
+      if (fr) f.freq = /altern/.test(fr) ? 'a' : /labor|lunes/.test(fr) ? 'l' : 'd'
+      if (a.minutos > 0) f.dur = Math.min(4, Math.max(0.25, a.minutos / 60))
+      if (Object.keys(f).length) c.exEdit(x, f)
+      if (!a.crear_plan) return { o: 'Guardado. Sin plan todavía.', exam: x.id, log: 'Temas de ' + x.t }
+      const n = c.makePlan(x)
+      return { o: n ? `${n} repasos creados:\n` + rows(c.exPlan(x)) : 'No quedan días completos antes del examen.', exam: x.id, log: n ? `Plan de ${n} repasos para ${x.t}` : '' }
+    },
+    noticias(a) { const N = c.news(a.tema); return { o: N.slice(0, 8).map((n) => `${n.t} (${n.src || n.c})${n.sum ? ': ' + n.sum.slice(0, 160) : ''}`).join('\n') || 'No hay noticias cargadas.' } },
+    recordar(a) { const t = String(a.texto || '').trim().slice(0, 300); if (!t) return { o: 'Falta el texto.' }; if (!c.S.mem.some((m) => norm(m.t) === norm(t))) c.S.mem = [...c.S.mem, { id: 'm' + c.uid(), t, at: Date.now() }]; return { o: 'Guardado en la memoria.', log: 'Recordaré: ' + t } },
+    olvidar(a) { const m = c.S.mem.find((z) => z.id === a.id); c.S.mem = c.S.mem.filter((z) => z !== m); return { o: m ? 'Olvidado.' : 'No existe ese recuerdo.', log: m ? 'Olvidado: ' + m.t : '' } },
+    rutina(a) {
+      if (a.quitar_id) { const r = c.S.rout.find((z) => z.id === a.quitar_id); c.S.rout = c.S.rout.filter((z) => z !== r); return { o: r ? 'Rutina quitada.' : 'No existe esa rutina.', log: r ? 'Rutina quitada: ' + r.t : '' } }
+      const h = hourOf(a.hora), t = String(a.instruccion || '').trim(); if (h == null || !t) return { o: 'Faltan la instrucción o la hora.' }
+      const wd = [...new Set(list(a.dias_semana).map(Number).filter((d) => d >= 0 && d < 7))], r = { id: 'r' + c.uid(), t: t.slice(0, 400), h, on: true, ...(wd.length && wd.length < 7 ? { wd } : {}), last: c.now() >= h ? c.TK : '' }
+      // la misma rutina pedida otra vez se actualiza, no se duplica
+      const ws = (z) => norm(z).split(/[^a-z0-9]+/).filter((w) => w.length > 4), same = c.S.rout.find((z) => z.h === h && String(z.wd || '') === String(r.wd || '') && ws(z.t).some((w) => ws(t).includes(w)))
+      if (same) r.id = same.id
+      c.S.rout = [...c.S.rout.filter((z) => z !== same), r]
+      return { o: `Rutina ${r.id} creada: ${wd.length && wd.length < 7 ? wd.map((d) => WDS[d]).join(', ') : 'cada día'} a las ${fmt(h)}.`, log: 'Rutina nueva: ' + r.t }
+    },
+    ajustes(a) { const l = c.settings(a); return { o: l.length ? 'Cambiado: ' + l.join(', ') : 'Nada que cambiar.', log: l.length ? 'Ajustes: ' + l.join(', ') : '' } },
+    guardar_archivo(a) {
+      const F = c.files(), z = area(a.area); if (!F.length) return { o: 'No hay archivos adjuntos en el último mensaje.' }; if (!z) return noArea(a.area)
+      let n = (z.notes || []).find((q) => norm(q.t) === norm(a.apunte || F[0].n)); if (!n) { n = { id: 'n' + c.uid(), t: a.apunte || F[0].n.replace(/\.\w+$/, ''), b: '', items: [], links: [], conn: [], ai: 1 }; z.notes = [n, ...(z.notes || [])] }
+      n.files = [...(n.files || []), ...F.filter((f) => !(n.files || []).some((q) => q.id === f.id))]; n.at = Date.now()
+      return { o: `Guardado en "${n.t}" de ${z.n}.`, note: [z.id, n.id], log: 'Archivo guardado en ' + n.t }
+    },
+  }
+  // lo que pide permiso: qué regla lo permitiría siempre y qué se le enseña al usuario
+  const needs = (name, a) => {
+    if (name === 'borrar') { const xs = picked(a); return xs.length ? { rule: 'borrar', t: xs.length === 1 ? `Eliminar «${xs[0].t}»` : `Eliminar ${xs.length} cosas`, ids: xs.slice(0, 6).map((x) => x.id), more: Math.max(0, xs.length - 6) } : null }
+    if (name === 'borrar_apunte') { const f = c.notes().find(([, n]) => n.id === a.id); return f ? { rule: 'borrar', t: `Eliminar el apunte «${f[1].t || 'Sin título'}»`, txt: f[1].b.slice(0, 120) } : null }
+    if (name === 'editar') { const xs = picked(a), sh = xs.filter(c.shared); if (sh.length) return { rule: 'compartido', t: `Cambiar ${sh.length === 1 ? `«${sh[0].t}»` : sh.length + ' cosas'} en un calendario compartido`, ids: sh.slice(0, 6).map((x) => x.id), more: Math.max(0, sh.length - 6) }; return xs.length > 10 ? { rule: 'muchos', t: `Cambiar ${xs.length} cosas`, ids: xs.slice(0, 6).map((x) => x.id), more: xs.length - 6 } : null }
+    if (name === 'crear') { const n = list(a.elementos); return n.length > 10 ? { rule: 'muchos', t: `Crear ${n.length} cosas`, txt: some(n, (e) => e.titulo) } : null }
+    if (name === 'escribir_apunte' && a.id && a.reemplazar) { const f = c.notes().find(([, n]) => n.id === a.id); return f?.[1].b.trim() ? { rule: 'reescribir', t: `Reescribir el apunte «${f[1].t || 'Sin título'}»` } : null }
+    return null
+  }
+  return { needs, run: (name, a) => (Object.hasOwn(run, name) ? run[name](a || {}) : { o: 'No existe esa herramienta.' }) }
+}
+
+// qué está haciendo, para enseñarlo mientras trabaja
+export const doing = (name, a = {}) => ({ buscar: `Buscando «${a.texto || ''}»`, ver_dias: 'Mirando tu calendario', huecos: 'Buscando huecos libres', crear: 'Apuntándolo', editar: 'Haciendo los cambios', borrar: 'Preparando lo que hay que eliminar', organizar: 'Organizando tu día', ver_areas: 'Mirando tus asignaturas', leer_apunte: 'Leyendo tu apunte', escribir_apunte: 'Escribiendo el apunte', preparar_examen: 'Preparando el examen', noticias: 'Leyendo las noticias' })[name] || 'Trabajando en ello'
+
+/* ---------- lo que Hub cuenta sin que se lo pidas (sin IA: llega siempre, también sin conexión) ---------- */
+const inDays = (c, k) => Math.round((FK(k) - FK(c.TK)) / 864e5)
+const num = (n, one, many) => (n === 1 ? one : n + ' ' + many)
+// motivos para escribirte, el más urgente primero; k los identifica para no repetirse
+export function checkIns(c) {
+  const out = [], soon = (k) => (k === c.TK ? 'Hoy' : 'Mañana')
+  for (const k of [c.TK, K(addD(FK(c.TK), 1))]) {
+    const l = c.onDay(k).filter((x) => x.s != null && !x.done && (k > c.TK || x.s > c.now())).sort((a, b) => a.s - b.s)
+    const i = l.findIndex((x, j) => l[j + 1] && l[j + 1].s < x.e - 0.01)
+    if (i >= 0) { const [a, b] = [l[i], l[i + 1]]; out.push({ k: 'cl' + [a.id, b.id, k].join('-'), t: `${soon(k)} coinciden **${a.t}** (${c.fmt(a.s)}) y **${b.t}** (${c.fmt(b.s)}).`, ids: [a.id, b.id], sg: [`Busca otro hueco para ${b.t}`] }) }
+  }
+  for (const x of c.exams()) {
+    const n = inDays(c, x.day)
+    if (n >= 1 && n <= 7 && !c.exPlan(x).length) out.push({ k: 'ex' + x.id, t: `**${x.t}** es ${n === 1 ? 'mañana' : `en ${n} días`} y no tienes ningún repaso apuntado.`, ids: [x.id], sg: [`Prepárame un plan de repaso para ${x.t}`] })
+  }
+  const late = c.S.items.filter((x) => x.ty === 'task' && !x.done && x.day < c.TK)
+  if (late.length) out.push({ k: 'lt' + c.TK, t: `Se te ha${late.length === 1 ? ' quedado una tarea atrasada' : `n quedado ${late.length} tareas atrasadas`}. ¿Las paso a hoy o prefieres otro día?`.replace('Las paso', late.length === 1 ? 'La paso' : 'Las paso'), ids: late.slice(0, 5).map((x) => x.id), sg: [late.length === 1 ? 'Pásala a hoy' : 'Pasa a hoy las tareas atrasadas', 'Repártelas esta semana en mis huecos'].slice(0, late.length === 1 ? 1 : 2) })
+  const past = c.pastExam?.()
+  if (past) out.push({ k: 'gr' + past.x.id, t: `¿Qué tal fue **${past.x.t}**? Cuando sepas la nota, dímela y la apunto en ${past.a.n}.`, ids: [] })
+  return out
+}
+export function brief(c) {
+  const open = c.onDay(c.TK).filter((x) => !x.done), timed = open.filter((x) => x.s != null && x.e > c.now()).sort((a, b) => a.s - b.s), loose = open.filter((x) => x.s == null && x.ty === 'task')
+  const late = c.S.items.filter((x) => x.ty === 'task' && !x.done && x.day < c.TK).length, ex = c.exams().find((x) => inDays(c, x.day) <= 14), n = ex && inDays(c, ex.day), P = ex ? c.exPlan(ex) : [], free = c.free(c.TK)
+  const has = [timed.length && num(timed.length, 'una cosa con hora', 'cosas con hora'), loose.length && num(loose.length, 'una tarea', 'tareas')].filter(Boolean).join(' y ')
+  const t = [`${c.now() < 13 ? 'Buenos días' : 'Buenas tardes'}. ${has ? `Hoy tienes ${has}.` : 'Hoy no tienes nada pendiente.'}`]
+  if (has && free.length) t.push(`Te queda libre ${free.slice(0, 3).join(' y ')}.`)
+  if (ex) t.push(`**${ex.t}** es ${n === 0 ? 'hoy' : n === 1 ? 'mañana' : `en ${n} días`}${P.length ? `, llevas ${P.filter((y) => y.done).length} de ${P.length} repasos` : n > 0 ? ' y no hay repasos apuntados' : ''}.`)
+  if (late) t.push(`Además arrastras ${num(late, 'una tarea atrasada', 'tareas atrasadas')}.`)
+  return { t: t.join('\n'), ids: [...timed, ...loose].slice(0, 6).map((x) => x.id), sg: [loose.length && 'Organiza mi día', late && 'Pasa a hoy las tareas atrasadas', ex && n > 0 && !P.length && `Prepárame un plan de repaso para ${ex.t}`].filter(Boolean) }
+}
+
+const strip = (s) => String(s || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
+// ¿dice que ha hecho algo? Si en esta vuelta no se ha usado ninguna herramienta que cambie cosas, es mentira
+const DID = 'apuntad|cread|guardad|movid|cambiad|eliminad|borrad|añadid|anotad|programad|completad|colocad|actualizad|preparad|organizad|escrit|renombrad|marcad'
+export const claims = (t) => new RegExp(`\\b(he|te he|ya he|lo he|la he|los he|las he) (ya )?(${DID})o\\b|\\b(he|ya está|queda|quedan|está|están) (hecho|${DID.replaceAll('|', '[oa]s?|')}[oa]s?)\\b|^\\W*(listo\\b[^]*\\b(${DID})[oa]s?|hecho|apuntado|creado|guardado|anotado|eliminado|movido)\\b|\\[(hecho|pediste)`, 'im').test(t)
+const ACTS = new Set([...MUT, 'recordar', 'olvidar', 'rutina', 'ajustes'])
+// bucle del agente. ask(cuerpo) → {content, tool_calls}; run(nombre, args) → texto para la IA
+export async function runAgent({ ask, run, messages, onStep = () => {}, signal, max = 8, acted = false }) {
+  const msgs = [...messages]
+  let warned = false
+  for (let i = 0; i < max; i++) {
+    const r = await ask({ messages: msgs, ...(i < max - 1 ? { tools: DEFS } : {}), max_tokens: 1800, temperature: 0.2 })
+    if (signal?.aborted) throw new Error('stop')
+    const calls = r.tool_calls || []
+    if (!calls.length) {
+      const t = strip(r.content)
+      if (acted || !claims(t)) return t
+      if (warned || i >= max - 2) return 'No he llegado a hacerlo: no se ha cambiado nada. Pídemelo otra vez, mejor en partes.'
+      warned = true
+      msgs.push({ role: 'assistant', content: t }, { role: 'user', content: '[Aviso de la app] En esta petición no has usado ninguna herramienta que cambie algo, así que no se ha hecho nada. Si lo que te he pedido requiere cambios, llama ahora a las herramientas. Si solo era una pregunta, contesta sin decir que has hecho algo.' })
+      continue
+    }
+    msgs.push({ role: 'assistant', content: strip(r.content), tool_calls: calls })
+    for (const k of calls) {
+      let a = {}, out
+      try { a = JSON.parse(k.function.arguments || '{}') || {} } catch (e) { out = 'Argumentos no válidos: revisa el JSON.' }
+      if (!out) { onStep(k.function.name, a); if (ACTS.has(k.function.name)) acted = true; try { out = await run(k.function.name, a) } catch (e) { out = 'Ha fallado: ' + e.message } }
+      if (signal?.aborted) throw new Error('stop')
+      msgs.push({ role: 'tool', tool_call_id: k.id, name: k.function.name, content: String(out).slice(0, 7000) })
+    }
+  }
+  return ''
+}

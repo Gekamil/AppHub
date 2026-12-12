@@ -5,7 +5,7 @@ import {
   getUserTasks, saveUserTasks, getUserCalendars, saveUserCalendars, saveUserRoles,
   isGuestUser, hasCloudSession, updateCloudAccount, updateCloudDoc, watchCloudAccount,
 } from '../services/firebase'
-import { flatten, unflatten, stamp, merge } from './merge'
+import { flatten, unflatten, stamp, merge, stable } from './merge'
 import { pad, K, FK } from './dates'
 
 /* ---------- fechas ---------- */
@@ -127,7 +127,7 @@ export const toOld = (x) => {
 export const DEFAULT_PREFS = () => ({
   hidden: [], navOff: [], areas: [], theme: 'light', accent: 'tinta', look: 2, font: 'Lexend',
   notif: { before: true, mins: '10 min', sound: false, brief: true, late: true }, wa: { brief: true, chat: true, ia: false },
-  exams: [], chat: [], mem: [], rout: [],
+  exams: [], chat: [], mem: [], rout: [], rules: [], duet: { h: 8, every: 4, pause: '', last: 0, said: [] }, hubAt: 0,
   topics: [], interest: {}, rated: {}, saved: [], read: [], hiddenNews: [], coachHub: false,
 })
 const PREF_KEYS = Object.keys(DEFAULT_PREFS())
@@ -223,6 +223,16 @@ function receive(rf, rm, echo = true) {
 }
 // tras estar sin conexión
 export const resync = () => schedule(0)
+// foto de todo por piezas y vuelta atrás de unos cambios concretos: lo que se haya tocado después no se deshace
+export const photo = flatOf
+export const diff = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((k) => !/^l:(chat|mem|rout)/.test(k) && stable(a.get(k)) !== stable(b.get(k))).map((k) => [k, a.get(k), b.get(k)])
+export function revert(S, changes) {
+  const cur = flatOf(S)
+  let n = 0
+  for (const [k, was, now] of changes) if (stable(cur.get(k)) === stable(now)) { if (was === undefined) cur.delete(k); else cur.set(k, was); n++ }
+  if (n) applyRemote(S, { ...unflatten(cur), live: true })
+  return n
+}
 export function flushSync() { if (timer) { clearTimeout(timer); push() } }
 
 // Cambios que llegan de otros dispositivos. onPatch aplica el cambio y devuelve el estado; onSync avisa: 'ok', 'login' o 'full'
