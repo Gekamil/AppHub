@@ -357,6 +357,8 @@ export async function runAgent({ ask, run, messages, onStep = () => {}, signal, 
   const msgs = messages.map((m) => ({ ...m }))
   const send = async (b) => { fit(msgs, 16000); try { return await ask(b) } catch (e) { if (e.message !== 'grande') throw e; fit(msgs, 8000); return ask(b) } }
   let warned = false, looked = false, read = false
+  // los modelos de reserva, tras leer mucho texto, a veces contestan a una pregunta anterior
+  const now = String([...msgs].reverse().find((m) => m.role === 'user')?.content || '').slice(0, 300)
   for (let i = 0; i < max; i++) {
     const r = await send({ messages: msgs, ...(i < max - 1 ? { tools: DEFS } : {}), max_tokens: 1800, temperature: 0.2 })
     if (signal?.aborted) throw new Error('stop')
@@ -375,12 +377,12 @@ export async function runAgent({ ask, run, messages, onStep = () => {}, signal, 
     }
     looked = true; read = read || calls.some((k) => /^(consultar|hacer_test|leer_apunte)$/.test(k.function.name))
     msgs.push({ role: 'assistant', content: strip(r.content), tool_calls: calls })
-    for (const k of calls) {
+    for (const [j, k] of calls.entries()) {
       let a = {}, out
       try { a = JSON.parse(k.function.arguments || '{}') || {} } catch (e) { out = 'Argumentos no válidos: revisa el JSON.' }
       if (!out) { onStep(k.function.name, a); try { out = await run(k.function.name, a) } catch (e) { out = 'Ha fallado: ' + e.message } if (ACTS.has(k.function.name) && !/^Espera:/.test(out)) acted = true }
       if (signal?.aborted) throw new Error('stop')
-      msgs.push({ role: 'tool', tool_call_id: k.id, name: k.function.name, content: String(out).slice(0, 7000) })
+      msgs.push({ role: 'tool', tool_call_id: k.id, name: k.function.name, content: String(out).slice(0, 7000) + (now && j === calls.length - 1 ? `\n\n[La petición a la que respondes es esta, no las anteriores: "${now}"]` : '') })
     }
   }
   return ''
