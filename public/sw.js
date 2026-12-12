@@ -1,5 +1,5 @@
 // Service Worker de AppHub para funcionamiento offline y actualizaciones automáticas (OTA)
-const CACHE_NAME = 'apphub-cache-v52'
+const CACHE_NAME = 'apphub-cache-v53'
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -65,4 +65,15 @@ self.addEventListener('fetch', (event) => {
         })
       })
   )
+})
+
+// Avisos que llegan con la app cerrada
+self.addEventListener('push', (event) => {
+  let d = {}
+  try { d = event.data.json() } catch (e) {}
+  event.waitUntil(self.registration.showNotification(d.t || 'StudentHub', { body: d.b || '', icon: '/logo.png', badge: '/logo.png', tag: d.g || undefined, silent: !d.s, requireInteraction: !!d.s }))
+})
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => (l[0] ? l[0].focus() : self.clients.openWindow('/'))))
 })

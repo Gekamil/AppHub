@@ -6,11 +6,10 @@ import {
   isGuestUser, hasCloudSession, updateCloudAccount, updateCloudDoc, watchCloudAccount,
 } from '../services/firebase'
 import { flatten, unflatten, stamp, merge } from './merge'
+import { pad, K, FK } from './dates'
 
 /* ---------- fechas ---------- */
-export const pad = (n) => String(n).padStart(2, '0')
-export const K = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-export const FK = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d) }
+export { pad, K, FK }
 export const fmt = (h) => { const H = Math.floor(h), M = Math.round((h - H) * 60); return M === 60 ? pad(H + 1) + ':00' : pad(H) + ':' + pad(M) }
 const parseHM = (s) => { const m = String(s || '').match(/^(\d{1,2}):(\d{2})/); return m ? +m[1] + +m[2] / 60 : null }
 export const uid = () => Date.now() + Math.floor(Math.random() * 1e6)
@@ -83,7 +82,7 @@ const parseDur = (t) => {
   const v = (h ? parseFloat(h[1].replace(',', '.')) : 0) + (m ? +m[1] / 60 : 0)
   return v > 0 ? v : null
 }
-const REP_IN = { daily: 'd', weekly: 'w', monthly: 'm' }, REP_OUT = { d: 'daily', w: 'weekly', m: 'monthly' }
+const REP_IN = { daily: 'd', weekly: 'w', monthly: 'm', yearly: 'y' }, REP_OUT = { d: 'daily', w: 'weekly', m: 'monthly', y: 'yearly' }
 export const fromOld = (t, fallbackRole) => {
   const s = t.isAllDay ? null : parseHM(t.time), end = parseHM(t.endTime), dur = parseDur(t)
   const ty = t.kind === 'task' ? 'task' : t.kind === 'event' ? 'ev' : (t.isExternalSync || t.isAllDay || t.endTime || t.type === 'event') ? 'ev' : 'task'
@@ -102,6 +101,7 @@ export const fromOld = (t, fallbackRole) => {
   if (t.priority === 'high' || t.important) x.imp = true
   if (t.alarmBefore) x.alarm = t.alarmBefore
   if (REP_IN[t.recurrence]) x.rep = REP_IN[t.recurrence]
+  if (x.rep && t.hubSer) { x.ser = t.hubSer; if (t.hubUntil) x.until = t.hubUntil; if (t.hubDays?.length) x.wd = t.hubDays }
   if (t.order != null) x.o = t.order
   if (t.hubIcon) x.ico = t.hubIcon
   if (t.hubArea) x.area = t.hubArea
@@ -117,6 +117,7 @@ export const toOld = (x) => {
     completed: !!x.done, status: x.done ? 'done' : x.prog ? 'in_progress' : 'todo', description: x.notes || '', notes: x.notes || '',
     location: x.sub || '', link: x.link || '', priority: x.imp ? 'high' : 'normal', alarmBefore: x.alarm || '', alarmEnabled: !!x.alarm && x.alarm !== 'No',
     recurrence: REP_OUT[x.rep] || 'none', order: x.o ?? null, effort: o.effort || 'Medium', icon: o.icon || 'task_alt', hubIcon: x.ico || '', hubArea: x.area || '',
+    hubSer: (x.rep && x.ser) || '', hubUntil: (x.ser && x.until) || '', hubDays: (x.ser && x.wd) || [],
   })
   return o
 }

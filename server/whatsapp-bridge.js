@@ -19,6 +19,7 @@ import fs from 'fs'
 import http from 'http'
 import https from 'https'
 import crypto from 'crypto'
+import { verifyIdToken } from './id-token.js'
 import { FALLBACK_NEWS, generateDailyNews, CATEGORY_METADATA } from '../src/services/newsService.js'
 
 let liveNewsCache = null
@@ -516,18 +517,6 @@ ${rulesList || 'Ninguna regla personalizada.'}
 _(Puedes decirle: "quiero que el deporte vaya a Salud & Deporte" para crear nuevas reglas)_`
 }
 
-// Quién llama: comprueba el token de Firebase Auth con las claves públicas de Google (sin dependencias)
-let googleKeys = { at: 0, map: {} }
-export async function verifyIdToken(token) {
-  try {
-    const [h, p, sig] = String(token || '').split('.')
-    const head = JSON.parse(Buffer.from(h, 'base64url')), c = JSON.parse(Buffer.from(p, 'base64url')), now = Date.now() / 1000
-    if (head.alg !== 'RS256' || c.aud !== FIREBASE_CONFIG.projectId || c.iss !== `https://securetoken.google.com/${FIREBASE_CONFIG.projectId}` || !c.sub || !(c.exp > now) || !(c.iat < now + 60)) return null
-    if (Date.now() - googleKeys.at > 36e5) googleKeys = { at: Date.now(), map: await (await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com')).json() }
-    const key = googleKeys.map[head.kid]
-    return key && crypto.verify('RSA-SHA256', Buffer.from(h + '.' + p), key, Buffer.from(sig, 'base64url')) ? c : null
-  } catch (e) { return null }
-}
 // WhatsApp es de una sola persona: WA_OWNER_EMAIL en Render. Sin esa variable, estas rutas están cerradas.
 const isWaOwner = async (req) => {
   const owner = (process.env.WA_OWNER_EMAIL || '').trim().toLowerCase()

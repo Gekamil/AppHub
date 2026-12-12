@@ -3,7 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 process.env.WA_OWNER_EMAIL = 'dueno@t.es'
-const { handleBaileysApiRoute, verifyIdToken } = await import('../server/whatsapp-bridge.js')
+const { handleBaileysApiRoute } = await import('../server/whatsapp-bridge.js')
+const { verifyIdToken } = await import('../server/id-token.js')
 const srv = http.createServer((q, r) => handleBaileysApiRoute(q, r) || r.writeHead(404).end()).listen(0)
 const U = `http://127.0.0.1:${srv.address().port}`
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')

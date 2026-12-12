@@ -1,6 +1,11 @@
 // Motor de la interfaz de StudentHub (portado de design/remix.html).
 // La vista se dibuja con plantillas y delegación de eventos; los datos viven en ./store.js.
 import { pad, K, FK, fmt, uid, norm, HUES, HUE_KEYS, rk, loadState, persist, resetSync, flushSync, resync, exportData, importData, watchCloud, autoBackup, listBackups, applyRemote, toOld, fromOld, calToOld, receiveShared } from './store'
+import { addD, monday, repDays, topUp, copyId, parseICS } from './dates'
+import { planNotices } from './notices'
+import { permission, askPermission, show, planPush, tickNotices, stopPush, withAppClosed } from './push'
+import { Capacitor } from '@capacitor/core'
+import { syncWidgetData, checkInitialWidgetRoute, listenWidgetRoute } from '../services/widgetBridge'
 import { logoutUser, deleteAccount, updateUserProfileData, watchCloudDoc } from '../services/firebase'
 import { chatWithAICopilot, applyAIActions } from '../services/aiOrganizer'
 import { getDailyNews, recordSwipe } from '../services/newsService'
@@ -15,8 +20,6 @@ const MONTHS=['enero','febrero','marzo','abril','mayo','junio','julio','agosto',
 const WD=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const same=(a,b)=>K(a)===K(b);
-const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
-const monday=d=>addD(d,-((d.getDay()+6)%7));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dayName=k=>{const d=FK(k);return k===TK?'Hoy':k===K(addD(TODAY,1))?'Mañana':k===K(addD(TODAY,-1))?'Ayer':cap(WD[d.getDay()])+' '+d.getDate()+(d.getMonth()!==TODAY.getMonth()?' de '+MONTHS[d.getMonth()]:'')};
 const snap15=h=>Math.round(h*4)/4;
@@ -34,9 +37,10 @@ export function packWeekTiles(evs){
 /* ================= estado ================= */
 let S=null,USER=null,UNDO=null,SYNC='ok',NEWS=[],NEWS_STATE='loading';
 const APPS=[];let ACTIVE=null;
-const save=()=>persist(S,USER);
+const told=()=>{if(APPS[0]){APPS[0].notices();APPS[0].widgets()}};
+const save=()=>{persist(S,USER);told()};
 const snap=()=>{UNDO=JSON.stringify(S)};
-function commit(){persist(S,USER);paintVars();APPS.forEach(a=>a.refresh())}
+function commit(){persist(S,USER);told();paintVars();APPS.forEach(a=>a.refresh())}
 function undo(){if(!UNDO)return false;const had=new Set(S.items.map(x=>x.id));S=JSON.parse(UNDO);UNDO=null;S.items.forEach(x=>{if(!had.has(x.id))APPS.forEach(a=>a.fresh?.(x.id))});commit();return true}
 const NO_ROLE={id:'none',n:'Sin rol',s:'Sin rol',h:'blue',kw:''},NO_CAL={id:'none',n:'Calendario',h:'blue',ty:'own'};
 const roleOf=id=>S.roles.find(r=>sameId(r.id,id))||S.roles[0]||NO_ROLE;
@@ -117,7 +121,10 @@ function parse(v){
  if(/\spasado manana\s/.test(low)){o.dates.push(addD(TODAY,2));cut(/\spasado mañana(?=\s)/i)}
  else if(/\smanana\s/.test(low)){o.dates.push(addD(TODAY,1));cut(/\s(mañana|manana)(?=\s)/i)}
  if(/\shoy\s/.test(low)){o.dates.push(TODAY);cut(/\shoy(?=\s)/i)}
- for(const k in WDN)if(new RegExp('\\s'+k+'\\s').test(low)){for(let i=0;i<7;i++){const x=addD(TODAY,i);if(x.getDay()===WDN[k]){if(!o.dates.some(z=>same(z,x)))o.dates.push(x);break}}cut(new RegExp('\\s(el\\s)?(próximo\\s|proximo\\s)?'+k.replace('e','[eé]').replace('a','[aá]')+'(?=\\s)','i'))}
+ const every=/\s(todos los|todas las|cada)\s/.test(low);
+ if(every){const m=low.match(/\s(?:todos los|todas las|cada)\s(dia|semana|mes|ano)s?\s/);if(m){o.rep={dia:'d',semana:'w',mes:'m',ano:'y'}[m[1]];cut(/\s(todos los|todas las|cada)\s(d[ií]a|semana|mes|año)(e?s)?(?=\s)/i)}}
+ for(const k in WDN)if(new RegExp('\\s'+k+'s?\\s').test(low)){for(let i=0;i<7;i++){const x=addD(TODAY,i);if(x.getDay()===WDN[k]){if(!o.dates.some(z=>same(z,x)))o.dates.push(x);break}}cut(new RegExp('\\s(el\\s)?(próximo\\s|proximo\\s)?'+k.replace('e','[eé]').replace('a','[aá]')+'s?(?=\\s)','i'))}
+ if(every&&!o.rep&&o.dates.length){o.rep='w';cut(/\s(todos los|todas las|cada)(?=\s)/i);if(o.dates.length>1)o.wd=o.dates.map(d=>d.getDay()).sort();o.dates.sort((a,b)=>a-b);o.dates.length=1}
  const dm=low.match(/\s(?:el|dia)\s(\d{1,2})(?:\sde\s([a-z]+))?\s/)||low.match(/\s(\d{1,2})\sde\s([a-z]+)\s/);
  if(dm){const day=+dm[1],mi=dm[2]?MN.indexOf(dm[2]):-1;if(day>=1&&day<=31){let d=new Date(TODAY.getFullYear(),mi>=0?mi:TODAY.getMonth(),day);if(d<TODAY&&mi<0)d=new Date(TODAY.getFullYear(),TODAY.getMonth()+1,day);if(d<TODAY&&mi>=0)d=new Date(TODAY.getFullYear()+1,mi,day);o.dates.push(d);cut(/\s(?:el|d[ií]a)\s\d{1,2}(?:\sde\s[a-záéíóú]+)?(?=\s)|\s\d{1,2}\sde\s[a-záéíóú]+(?=\s)/i)}}
  o.dates.sort((a,b)=>a-b);
@@ -132,35 +139,12 @@ function parse(v){
  if(o.dur)o.chips.push(o.dur<1?Math.round(o.dur*60)+' min':o.dur+' h');
  if(o.r)o.chips.push(roleOf(o.r).n);
  if(o.dates.length>1)o.chips.push('en '+o.dates.length+' días');
+ if(o.rep)o.chips.push('se repite');
  if(o.imp)o.chips.push('importante');
  o.t=rest.replace(/\s(y|el|los|a las|para)(?=\s)/gi,' ').replace(/\s+/g,' ').trim();
  o.t=o.t?cap(o.t):'';return o}
 
 /* ================= .ics ================= */
-const ICS_DAY={SU:0,MO:1,TU:2,WE:3,TH:4,FR:5,SA:6};
-export function parseICS(text){const out=[],lines=text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);let ev=null;
- for(const ln of lines){if(ln==='BEGIN:VEVENT')ev={ex:[]};else if(ln==='END:VEVENT'){if(ev&&ev.start)out.push(ev);ev=null}else if(ev){const i=ln.indexOf(':');if(i<0)continue;const k=ln.slice(0,i).split(';')[0],v=ln.slice(i+1).replace(/\\,/g,',').replace(/\\n/gi,' ').replace(/\\;/g,';');
-  if(k==='SUMMARY')ev.t=v;if(k==='LOCATION')ev.loc=v;if(k==='DTSTART')ev.start=v;if(k==='DTEND')ev.end=v;if(k==='URL')ev.url=v;if(k==='DESCRIPTION')ev.desc=v.trim();if(k==='CATEGORIES'&&!ev.cat){const c=v.includes('>')?v.split('>').pop():v.split(',')[0];ev.cat=c.trim()}if(k==='RRULE')ev.rrule=v;if(k==='EXDATE')ev.ex.push(...v.split(',').map(z=>icsDate(z)?.d).filter(Boolean).map(K))}}
- const res=[];
- out.forEach(e=>{const a=icsDate(e.start),b=e.end?icsDate(e.end):null;if(!a)return;
-  const timed=a.timed,s=timed?a.d.getHours()+a.d.getMinutes()/60:null,end=timed?(b&&b.timed&&same(a.d,b.d)?b.d.getHours()+b.d.getMinutes()/60:s+1):null;
-  const exSet=new Set(e.ex||[]);
-  const make=(d)=>{const k=K(d);if(exSet.has(k))return;const it={day:k,t:e.t||'Evento',sub:e.loc||'',ty:'ev'};if(timed){it.s=s;it.e=Math.min(24,Math.max(s+.25,end))}if(e.url)it.link=e.url;if(e.cat)it.cat=e.cat;if(e.desc)it.notes=e.desc;res.push(it)};
-  if(!e.rrule){make(a.d);return}
-  const rp=Object.fromEntries(e.rrule.split(';').map(p=>p.split('=')).filter(z=>z.length===2));
-  const freq=rp.FREQ,interval=Math.max(1,parseInt(rp.INTERVAL||'1',10)||1),count=rp.COUNT?Math.min(120,parseInt(rp.COUNT,10)):120;
-  const until=rp.UNTIL?icsDate(rp.UNTIL)?.d:null,limit=new Date(Math.max(+TODAY,+a.d)+180*864e5);
-  const maxD=until&&until<limit?until:limit;
-  let n=0;
-  if(freq==='WEEKLY'){const by=(rp.BYDAY||'').split(',').map(x=>ICS_DAY[x.slice(-2)]).filter(x=>x!=null);
-   if(by.length){for(let w=0;n<count;w+=interval){const wkStart=addD(monday(a.d),w*7);if(wkStart>maxD)break;
-    for(let off=0;off<7&&n<count;off++){const cur=addD(wkStart,off);if(cur<a.d||cur>maxD)continue;if(by.includes(cur.getDay())){make(cur);n++}}}}
-   else{for(let cur=new Date(a.d);cur<=maxD&&n<count;cur=addD(cur,7*interval)){make(cur);n++}}}
-  else if(freq==='DAILY'){for(let cur=new Date(a.d);cur<=maxD&&n<count;cur=addD(cur,interval)){make(cur);n++}}
-  else if(freq==='MONTHLY'){for(let m=0;n<count;m+=interval){const cur=new Date(a.d.getFullYear(),a.d.getMonth()+m,a.d.getDate());if(cur>maxD)break;make(cur);n++}}
-  else make(a.d)});
- return res}
-function icsDate(v){const m=String(v).match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);if(!m)return null;const d=m[7]?new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5])):new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));return{d,timed:!!m[4]}}
 function toICS(calId){const z=n=>pad(n),dt=(k,h)=>{const d=FK(k);return `${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}`+(h!=null?`T${z(Math.floor(h))}${z(Math.round(h%1*60))}00`:'')};
  const evs=S.items.filter(x=>sameId(x.cal,calId)).map(x=>['BEGIN:VEVENT',`UID:${x.id}@studenthub`,x.s!=null?`DTSTART:${dt(x.day,x.s)}`:`DTSTART;VALUE=DATE:${dt(x.day)}`,x.s!=null?`DTEND:${dt(x.day,x.e)}`:'',`SUMMARY:${x.t.replace(/,/g,'\\,')}`,x.sub?`LOCATION:${x.sub.replace(/,/g,'\\,')}`:'',x.link?`URL:${x.link}`:'','END:VEVENT'].filter(Boolean).join('\r\n'));
  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//StudentHub//ES',...evs,'END:VCALENDAR'].join('\r\n')}
@@ -179,21 +163,16 @@ function createApp(host,opts={}){
   sharedSubs.set(c.code,un)})}
  // suscripciones .ics: se vuelven a descargar si tienen más de 6 horas
  function refreshSubs(){S.cals.filter(c=>c.ty==='sub'&&c.url&&(Date.now()-(c.synced||0)>216e5||!S.items.some(x=>sameId(x.cal,c.id)))).forEach(c=>{fetchICS(c.url).then(evs=>{S.items=S.items.filter(x=>!sameId(x.cal,c.id)).concat(impKeep(evs,c.skip).map(it=>fromICS(it,c.id)));c.synced=Date.now();commit()}).catch(()=>{})})}
- // avisos antes de cada evento (con la app abierta o instalada)
- const notified=new Set();
- timers.push(setInterval(()=>{if(!S.notif.before||!('Notification' in window)||Notification.permission!=='granted')return;const n=new Date(),now=n.getHours()+n.getMinutes()/60,k=K(n);
-  S.items.forEach(x=>{if(x.day!==k||x.s==null||x.done||x.alarm==='No')return;const lead=parseInt(x.alarm||S.notif.mins)||10,diff=(x.s-now)*60,key=x.id+'@'+x.day+'@'+x.s;
-   if(diff<=lead&&diff>lead-1.5&&!notified.has(key)){notified.add(key);try{new Notification(`${x.t} en ${lead} minutos`,{body:`${fmt(x.s)}${x.sub?', '+x.sub:''}`,icon:'/logo.png'})}catch(e){}}})},30000));
  host.innerHTML='<div class="app"></div><div class="layer"></div>';
  const app=host.querySelector('.app'),layer=host.querySelector('.layer');
  const desk=()=>host.clientWidth>=900;
  const zoom=()=>host.getBoundingClientRect().width/host.offsetWidth||1;
  const isHiddenCal=id=>S.hidden.some(z=>sameId(z,id));
  const vis=x=>!isHiddenCal(calOf(x.cal).id)&&(ui.role==='all'||sameId(x.r,ui.role));
- const matchesRep=(x,k)=>{if(!x.rep||x.day>=k)return false;const a=FK(x.day),b=FK(k);if((b-TODAY)/864e5>120)return false;
+ const matchesRep=(x,k)=>{if(!x.rep||x.ser||x.day>=k)return false;const a=FK(x.day),b=FK(k);if((b-TODAY)/864e5>120)return false;
   if(x.rep==='d')return true;if(x.rep==='w')return a.getDay()===b.getDay();if(x.rep==='m')return a.getDate()===b.getDate();return false};
  const onKey=(k,all)=>{const direct=S.items.filter(x=>x.day===k&&(all||vis(x)));
-  const extras=S.items.filter(x=>x.rep&&(all||vis(x))&&matchesRep(x,k)&&!direct.some(y=>y.t===x.t&&sameId(y.cal,x.cal)&&y.s===x.s)&&S.items.filter(y=>y.t===x.t&&sameId(y.cal,x.cal)&&y.rep===x.rep&&y.s===x.s).length===1).map(x=>({...x,day:k}));
+  const extras=S.items.filter(x=>x.rep&&!x.ser&&(all||vis(x))&&matchesRep(x,k)&&!direct.some(y=>y.t===x.t&&sameId(y.cal,x.cal)&&y.s===x.s)&&S.items.filter(y=>y.t===x.t&&sameId(y.cal,x.cal)&&y.rep===x.rep&&y.s===x.s).length===1).map(x=>({...x,day:k}));
   return extras.length?direct.concat(extras):direct};
  const timedOn=k=>onKey(k).filter(x=>x.s!=null).sort((a,b)=>a.s-b.s);
  const looseOn=k=>onKey(k).filter(x=>x.s==null).sort((a,b)=>(a.o??99)-(b.o??99));
@@ -633,14 +612,17 @@ function createApp(host,opts={}){
  /* ---------- crear / editar ---------- */
  let form=null;
  const DURS=[['15 min',.25],['30 min',.5],['45 min',.75],['1 h',1],['1 h 30',1.5],['2 h',2]];
- const REP={'':'No se repite',d:'Cada día',w:'Cada semana',m:'Cada mes'};
+ const REP={'':'No se repite',d:'Cada día',w:'Cada semana',m:'Cada mes',y:'Cada año'};
+ const dateL=k=>{const d=FK(k);return `${d.getDate()} de ${MONTHS[d.getMonth()]}${d.getFullYear()!==TODAY.getFullYear()?' de '+d.getFullYear():''}`};
+ const listY=l=>l.length>1?l.slice(0,-1).join(', ')+' y '+l.at(-1):l[0];
+ const repL=x=>(x.rep==='w'&&x.wd?.length?'Cada '+listY([...x.wd].sort((a,b)=>(a+6)%7-(b+6)%7).map(d=>WD[d])):REP[x.rep])+(x.until?' hasta el '+dateL(x.until):'');
  const ALR=['No','5 min','10 min','30 min','1 h'];
  const PICK_ICONS=[['book','Estudio'],['laptop','Ordenador'],['flask','Laboratorio'],['users','Reunión'],['user','Persona'],['chat','Charla'],['send','Entrega'],['note','Apuntes'],['gym','Deporte'],['run','Correr'],['food','Comida'],['moon','Descanso'],['heart','Personal'],['pin','Lugar'],['clock','Cita'],['flag','Importante'],['event','Evento'],['task','Tarea']];
  const durL=d=>{const m=Math.round(d*60);return m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'')};
  function openForm(ty,x,preset){
   const own=S.cals.find(c=>c.ty==='own')||S.cals[0],touched=new Set(x?['day','time','dur','r','cal','imp']:[]);
   if(!x&&preset?.day)touched.add('day');if(!x&&preset?.time!=null)touched.add('time');
-  form={ty,id:x?.id||null,day:x?.day||preset?.day||(ui.view==='cal'?K(ui.cursor):TK),time:x?.s??preset?.time??null,dur:x?(x.s!=null?x.e-x.s:x.dur||.5):(ty==='task'?.5:1),r:x?.r||null,cal:x?.cal||own.id,link:x?.link||'',notes:x?.notes||'',alarm:x?.alarm||(ty==='ev'?'10 min':'No'),rep:x?.rep||'',imp:!!x?.imp,ico:x?.ico||'',xopen:x?.notes?'notes':x?.link?'link':'',touched};
+  form={ty,id:x?.id||null,day:x?.day||preset?.day||(ui.view==='cal'?K(ui.cursor):TK),time:x?.s??preset?.time??null,dur:x?(x.s!=null?x.e-x.s:x.dur||.5):(ty==='task'?.5:1),r:x?.r||null,cal:x?.cal||own.id,link:x?.link||'',notes:x?.notes||'',alarm:x?.alarm||(ty==='ev'?'10 min':'No'),rep:x?.rep||'',wd:x?.wd||null,until:x?.until||'',imp:!!x?.imp,ico:x?.ico||'',xopen:x?.notes?'notes':x?.link?'link':'',touched};
   const L=open('sheet qa',`<div class="grabz"><i></i></div><div class="pbody">
    <div class="qa-top"><div class="mseg" role="group" aria-label="Tipo">${[['task','Tarea'],['ev','Evento']].map(([k,l])=>`<button class="${ty===k?'on':''}" data-act="fkind" data-v="${k}">${l}</button>`).join('')}</div><span class="qa-k">${x?'Editando':''}</span>${x?`<button class="qa-del" data-act="fdel" title="Eliminar">${ic('trash',17)}<span>Eliminar</span></button>`:''}<button class="icb qa-x" data-act="close" aria-label="Cerrar" title="Cerrar (Esc)">${ic('x',20)}</button></div>
    <textarea class="qa-in" data-parse data-autofocus rows="1" placeholder="${ty==='task'?'¿Qué tienes que hacer?':'¿Qué tienes y cuándo?'}" aria-label="Título">${esc(x?.t||'')}</textarea>
@@ -655,17 +637,17 @@ function createApp(host,opts={}){
  let DRAFT=null;
  const autoGrow=t=>{t.style.height='auto';t.style.height=Math.min(120,t.scrollHeight)+'px'};
  function syncForm(L,pop){const inp=L.querySelector('[data-parse]'),o=parse(inp.value);
-  if(!form.id){if(!form.touched.has('day')&&o.dates[0])form.day=K(o.dates[0]);if(!form.touched.has('time')&&o.s!=null)form.time=o.s;if(!form.touched.has('dur')&&o.dur)form.dur=o.dur;if(!form.touched.has('r')&&o.r)form.r=o.r;if(!form.touched.has('imp'))form.imp=!!o.imp}
+  if(!form.id){if(!form.touched.has('day')&&o.dates[0])form.day=K(o.dates[0]);if(!form.touched.has('time')&&o.s!=null)form.time=o.s;if(!form.touched.has('dur')&&o.dur)form.dur=o.dur;if(!form.touched.has('r')&&o.r)form.r=o.r;if(!form.touched.has('imp'))form.imp=!!o.imp;if(!form.touched.has('rep')){form.rep=o.rep||'';form.wd=o.wd||null}}
   const r=form.r||persRole(),c=calOf(form.cal);
   // frase que se lee sola; día, hora, rol y calendario se tocan para cambiarlos
   const tok=(k,label,title)=>`<button class="qtok" data-act="qpick" data-k="${k}" title="${title}">${label}${ic('down',14)}</button>`;
   const defCal=(S.cals.find(z=>z.ty==='own')||S.cals[0]||NO_CAL).id;
-  const extras=[form.imp&&'importante',form.alarm!=='No'&&`aviso ${form.alarm} antes`,form.rep&&REP[form.rep].toLowerCase(),form.link&&'con enlace',form.notes&&'con nota'].filter(Boolean);
+  const extras=[form.imp&&'importante',form.alarm!=='No'&&`aviso ${form.alarm} antes`,form.rep&&repL(form).replace('Cada','cada'),form.link&&'con enlace',form.notes&&'con nota'].filter(Boolean);
   L.querySelector('[data-sum]').innerHTML=`${tok('day',dayName(form.day),'Cambiar el día')} ${tok('time',form.time!=null?`${fmt(form.time)} a ${fmt(Math.min(24,form.time+form.dur))}`:(form.ty==='task'?`sin hora, ${durL(form.dur)}`:'todo el día'),'Cambiar la hora')} en ${tok('role',esc(roleOf(r).n),'Cambiar el rol')}${form.cal!==defCal?`, calendario ${tok('cal',esc(c.n),'Cambiar el calendario')}`:''}.${extras.length?' '+cap(extras.join(', '))+'.':''}`;
   const tb=(k,icon,label,on)=>`<button class="tb ${on?'on':''}" data-act="qpick" data-k="${k}" aria-label="${label}" aria-pressed="${!!on}" title="${label}">${ic(icon,20)}</button>`;
   const saveLabel=form.id?'Guardar cambios':`Añadir ${form.ty==='task'?'tarea':'evento'}${form.day!==TK?' para '+dayName(form.day).toLowerCase():''}`;
   const autoIc=itemIcon({t:inp.value,r,ty:form.ty,ico:form.ico});
-  L.querySelector('[data-tbar]').innerHTML=tb('ico',autoIc,form.ico?'Icono elegido':'Icono (automático)',!!form.ico)+tb('cal','layers','Calendario',form.cal!==defCal)+tb('imp','flag','Importante',form.imp)+tb('alarm','bell',form.alarm==='No'?'Aviso':`Aviso ${form.alarm} antes`,form.alarm!=='No')+tb('rep','repeat',form.rep?REP[form.rep]:'Repetir',!!form.rep)+tb('link','link','Enlace',!!form.link||form.xopen==='link')+tb('notes','note','Nota',!!form.notes||form.xopen==='notes')
+  L.querySelector('[data-tbar]').innerHTML=tb('ico',autoIc,form.ico?'Icono elegido':'Icono (automático)',!!form.ico)+tb('cal','layers','Calendario',form.cal!==defCal)+tb('imp','flag','Importante',form.imp)+tb('alarm','bell',form.alarm==='No'?'Aviso':`Aviso ${form.alarm} antes`,form.alarm!=='No')+tb('rep','repeat',form.rep?repL(form):'Repetir',!!form.rep)+tb('link','link','Enlace',!!form.link||form.xopen==='link')+tb('notes','note','Nota',!!form.notes||form.xopen==='notes')
    +`<button class="send" data-act="save" aria-label="${saveLabel}" title="${saveLabel}">${ic(form.id?'check':'up',22)}</button>`;
   if(pop)L.querySelectorAll('.tb.on,.qtok').forEach(b=>b.classList.add('bump'));
   const qx=L.querySelector('[data-qx]');const want=form.xopen;if(qx.dataset.k!==want){qx.dataset.k=want;
@@ -684,28 +666,32 @@ function createApp(host,opts={}){
   if(k==='role'){h=S.roles.map(r=>opt(r.id,esc(r.n),(form.r||'')===r.id,`<span class="rk" style="background:${RV(r.id)}"></span>`)).join('')+`<hr><button data-act="settings" data-to="roles">${ic('tag',20)}Gestionar roles</button>`}
   if(k==='cal'){h=S.cals.map(c=>opt(c.id,esc(c.n),form.cal===c.id,`<span class="rk sq" style="background:${CV(c.id)}"></span>`)).join('')}
   if(k==='alarm')h=ALR.map(a=>opt(a,a==='No'?'Sin aviso':`${a} antes`,form.alarm===a)).join('');
-  if(k==='rep')h=Object.entries(REP).map(([v,l])=>opt(v,l,form.rep===v)).join('');
+  if(k==='rep')h=Object.entries(REP).map(([v,l])=>opt(v,l,form.rep===v)).join('')+(form.rep==='w'?`<div class="pp-sub">Qué días</div><div class="pp-grid c7">${[1,2,3,4,5,6,0].map(d=>{const on=(form.wd||[FK(form.day).getDay()]).includes(d);return `<button class="${on?'sel':''}" data-act="qset" data-k="wd" data-v="${d}" aria-pressed="${on}" aria-label="${WD[d]}">${'DLMXJVS'[d]}</button>`}).join('')}</div>`:'')+(form.rep?`<label class="pp-in">Hasta<input type="date" data-quntil min="${form.day}" value="${form.until}" aria-label="Repetir hasta"></label>${form.until?'<button data-act="qset" data-k="until" data-v="">Sin fecha de fin</button>':''}`:'');
   if(k==='ico'){p.classList.add('icpop');const auto=itemIcon({t:L.querySelector('[data-parse]').value,r:form.r||persRole(),ty:form.ty});h=`<button class="ic-auto ${form.ico?'':'sel'}" data-act="qset" data-k="ico" data-v="" role="menuitemradio" aria-checked="${!form.ico}">${ic(auto,18)}Automático<small>según el título</small></button><div class="ic-grid">${PICK_ICONS.map(([i,l])=>`<button class="${form.ico===i?'sel':''}" data-act="qset" data-k="ico" data-v="${i}" role="menuitemradio" aria-checked="${form.ico===i}" aria-label="${l}" title="${l}">${ic(i,20)}</button>`).join('')}</div>`}
   p.innerHTML=h;place(el,p)}
- function qset(k,v,L){if(k==='day'){form.day=v;form.touched.add('day')}if(k==='time'){form.time=v==='none'?null:+v;form.touched.add('time')}if(k==='dur'){form.dur=+v;form.touched.add('dur')}if(k==='role'){form.r=v;form.touched.add('r')}if(k==='cal'){form.cal=v;form.touched.add('cal')}if(k==='alarm')form.alarm=v;if(k==='rep')form.rep=v;if(k==='ico')form.ico=v;syncForm(L,true)}
+ const reRep=L=>{quickPick(L.querySelector('[data-act=qpick][data-k=rep]'));layer.querySelector('.pop')?.classList.add('still')};
+ function qset(k,v,L){if(k==='day'){form.day=v;form.touched.add('day')}if(k==='time'){form.time=v==='none'?null:+v;form.touched.add('time')}if(k==='dur'){form.dur=+v;form.touched.add('dur')}if(k==='role'){form.r=v;form.touched.add('r')}if(k==='cal'){form.cal=v;form.touched.add('cal')}if(k==='alarm')form.alarm=v;if(['rep','wd','until'].includes(k))form.touched.add('rep');if(k==='rep'){form.rep=v;if(v!=='w')form.wd=null;if(!v)form.until=''}if(k==='until')form.until=v;if(k==='wd'){const cur=form.wd||[FK(form.day).getDay()],d=+v,n=cur.includes(d)?cur.filter(z=>z!==d):[...cur,d].sort();if(n.length)form.wd=n.length===1&&n[0]===FK(form.day).getDay()?null:n}if(k==='ico')form.ico=v;syncForm(L,true)}
  function saveForm(L){const inp=L.querySelector('[data-parse]'),o=parse(inp.value),title=(form.id?inp.value.trim():o.t)||inp.value.trim();
   if(!title){L.querySelector('[data-err]').hidden=false;const box=inp;box.classList.remove('shake');box.offsetWidth;box.classList.add('shake');inp.focus();return}
   const li=L.querySelector('[data-f=link]');if(li)form.link=li.value.trim();const ni=L.querySelector('[data-f=notes]');if(ni)form.notes=ni.value.trim();
   if(form.link&&!/^https?:\/\/\S+$/i.test(form.link)){if(!li){form.xopen='link';syncForm(L)}L.querySelector('[data-linkerr]').hidden=false;return}
-  const role=form.r||o.r||persRole();snap();form.saved=true;
-  const fields=d=>({day:d,t:cap(title.replace(/\s+/g,' ')),r:role,ty:form.ty,cal:form.touched.has('cal')?form.cal:calFor(role),link:form.link||undefined,notes:form.notes||undefined,alarm:form.alarm,rep:form.rep||undefined,imp:form.imp||undefined,ico:form.ico||undefined,...(form.time!=null?{s:form.time,e:Math.min(24,form.time+form.dur)}:{s:undefined,e:undefined,dur:form.dur})});
-  if(form.id){const x=byId(form.id);Object.assign(x,fields(form.day));Object.keys(x).forEach(z=>x[z]===undefined&&delete x[z]);close(L);ui.fresh.add(x.id);commit();snack('Cambios guardados',true);return}
+  const role=form.r||o.r||persRole();form.saved=true;
+  const fields=d=>({day:d,t:cap(title.replace(/\s+/g,' ')),r:role,ty:form.ty,cal:form.touched.has('cal')?form.cal:calFor(role),link:form.link||undefined,notes:form.notes||undefined,alarm:form.alarm,rep:form.rep||undefined,imp:form.imp||undefined,ico:form.ico||undefined,wd:(form.rep==='w'&&form.wd)||undefined,until:(form.rep&&form.until)||undefined,...(form.time!=null?{s:form.time,e:Math.min(24,form.time+form.dur)}:{s:undefined,e:undefined,dur:form.dur})});
+  const x=form.id&&byId(form.id);if(form.id&&!x){close(L);return}
+  if(x&&seriesOf(x).length>1){const fd=fields(form.day);close(L);setTimeout(()=>askRepEdit(x,fd),200);return}
+  snap();
+  if(x){const f=fields(form.day);if(f.rep)putSeries([x],f,f.day);else{Object.assign(x,f);clean(x);delete x.ser}close(L);ui.fresh.add(x.id);commit();snack('Cambios guardados',true);return}
   let days=!form.touched.has('day')&&o.dates.length>1?o.dates.map(K):[form.day];
-  if(form.rep){const base=FK(days[0]),n={d:14,w:10,m:6}[form.rep];days=Array.from({length:n},(_,i)=>K(form.rep==='m'?new Date(base.getFullYear(),base.getMonth()+i,base.getDate()):addD(base,form.rep==='d'?i:i*7)))}
-  days.forEach(k=>{const id=uid();ui.fresh.add(id);const it={id,...fields(k),sub:'',o:99};Object.keys(it).forEach(z=>it[z]===undefined&&delete it[z]);S.items.push(it)});
-  close(L);setTimeout(()=>{commit();buzz();snack(days.length>1?`Guardado en ${days.length} días`:`${form.ty==='task'?'Tarea añadida':'Evento añadido'} para ${dayName(days[0]).toLowerCase()}`,true)},180)}
+  if(form.rep)days=putSeries([],fields(days[0]),days[0]).map(y=>y.day);
+  else days.forEach(k=>{const id=uid();ui.fresh.add(id);S.items.push(clean({id,...fields(k),sub:'',o:99}))});
+  close(L);setTimeout(()=>{commit();buzz();snack(form.rep?`Guardado, ${repL(form).replace('Cada','cada')}`:days.length>1?`Guardado en ${days.length} días`:`${form.ty==='task'?'Tarea añadida':'Evento añadido'} para ${dayName(days[0]).toLowerCase()}`,true)},180)}
 
  /* ---------- ficha de detalle ---------- */
  function openDetail(id){const x=byId(id);if(!x)return;layer.querySelector('.pop')?.remove();const r=roleOf(x.r),c=calOf(x.cal);
   const when=`${dayName(x.day)}${x.s!=null?`, de ${fmt(x.s)} a ${fmt(x.e)}`:x.ty==='task'?`, sin hora${x.dur?' ('+durL(x.dur)+')':''}`:', todo el día'}`;
   const L=open('sheet det',`<div class="grabz"><i></i></div><div class="pbody">
    <div class="det-h"><span class="det-ic" style="${RB(x.r)}">${ic(itemIcon(x),26)}</span><div class="tx"><h2 class="${x.done?'done-t':''}">${esc(x.t)}</h2><p>${when}</p></div><button class="icb qa-x" data-act="close" aria-label="Cerrar">${ic('x',20)}</button></div>
-   <div class="det-tags"><span class="tagp" title="Rol" style="${RB(x.r)};background:var(--b);color:var(--t)"><i style="background:${RV(x.r)}"></i>${esc(r.n)}</span><span class="tagp" title="Calendario">${ic("layers",14)}Calendario ${esc(c.n)}</span>${x.imp?`<span class="tagp imp">${ic('flag',14)}Importante</span>`:''}${x.prog&&!x.done?`<span class="tagp"><span class="live">En curso</span></span>`:''}${x.rep?`<span class="tagp">${ic('repeat',14)}${REP[x.rep]}</span>`:''}${x.alarm&&x.alarm!=='No'?`<span class="tagp">${ic('bell',14)}Aviso ${x.alarm} antes</span>`:''}</div>
+   <div class="det-tags"><span class="tagp" title="Rol" style="${RB(x.r)};background:var(--b);color:var(--t)"><i style="background:${RV(x.r)}"></i>${esc(r.n)}</span><span class="tagp" title="Calendario">${ic("layers",14)}Calendario ${esc(c.n)}</span>${x.imp?`<span class="tagp imp">${ic('flag',14)}Importante</span>`:''}${x.prog&&!x.done?`<span class="tagp"><span class="live">En curso</span></span>`:''}${x.rep?`<span class="tagp">${ic('repeat',14)}${repL(x)}</span>`:''}${x.alarm&&x.alarm!=='No'?`<span class="tagp">${ic('bell',14)}Aviso ${x.alarm} antes</span>`:''}</div>
    ${x.sub?`<div class="det-row">${ic('pin',18)}<span>${esc(x.sub)}</span></div>`:''}
    ${(()=>{const mail=(x.t+' '+(x.notes||'')).match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/);const notesRest=(x.notes||'').split('\n').filter(ln=>!mail||ln.trim()!==mail[0]).join('\n').trim();return `${mail?`<a class="det-row lnk" href="mailto:${esc(mail[0])}">${ic('send',18)}<span>Escribir a ${esc(mail[0])}</span>${ic('cr',16)}</a>`:''}${x.link?`<a class="det-row lnk" href="${esc(x.link)}" target="_blank" rel="noopener">${ic('link',18)}<span>${esc(x.link.replace(/^https?:\/\//,''))}</span>${ic('cr',16)}</a>`:''}${notesRest?`<div class="det-row">${ic('note',18)}<span>${esc(notesRest)}</span></div>`:''}`})()}
    <div class="det-acts">${x.ty==='task'?`<button class="filled" data-act="d-done">${ic('check',20)}${x.done?'Marcar pendiente':'Completar'}</button>`:x.link?`<a class="filled" href="${esc(x.link)}" target="_blank" rel="noopener">${ic('link',20)}Abrir enlace</a>`:''}<button class="tonal" data-act="d-focus">${ic('focus',20)}Focus</button></div>
@@ -841,12 +827,12 @@ function createApp(host,opts={}){
    <p class="hint">Las tareas que añadas desde el área tendrán este rol.</p>
    <div class="pacts" style="justify-content:flex-start"><button class="tonal danger-b" data-act="delarea" data-a="${a.id}">${ic('trash',18)}Eliminar área</button></div>
    <p class="hint">Eliminar el área no borra sus tareas ni eventos.</p>`}
-  if(id==='notif')return back('Avisos y alarmas')+`<div class="sl"><div class="sr"><div class="tx"><div class="tt">Avisar antes de cada evento</div></div>${sw(S.notif.before,'nf','data-k="before"')}</div>
-   <div class="sr"><div class="tx"><div class="tt">Antelación</div></div><span class="mseg">${['5 min','10 min','30 min'].map(o=>`<button class="${S.notif.mins===o?'on':''}" data-act="nmins" data-v="${o}">${o}</button>`).join('')}</span></div>
-   <div class="sr"><div class="tx"><div class="tt">Alarma con sonido</div><div class="ts">Suena aunque la app esté cerrada</div></div>${sw(S.notif.sound,'nf','data-k="sound"')}</div></div>
+  if(id==='notif')return back('Avisos y alarmas')+(permission()==='granted'?'':`<div class="sl"><div class="sr"><div class="tx"><div class="tt">${permission()==='denied'?'Los avisos están bloqueados':permission()==='none'?'Este navegador no tiene avisos':'Activa los avisos en este dispositivo'}</div><div class="ts">${permission()==='denied'?'Permítelos en los ajustes del navegador o del móvil y vuelve a abrir la app':permission()==='none'?'En iPhone, añade StudentHub a la pantalla de inicio y ábrela desde ahí':'Sin este permiso no llega ninguno'}</div></div>${permission()==='default'?'<button class="tonal" data-act="allownotif">Permitir</button>':''}</div></div>`)+`<div class="sl"><div class="sr"><div class="tx"><div class="tt">Avisar antes de cada evento</div></div>${sw(S.notif.before,'nf','data-k="before"')}</div>
+   <div class="sr"><div class="tx"><div class="tt">Antelación</div></div><span class="mseg">${['5 min','10 min','30 min','1 h'].map(o=>`<button class="${S.notif.mins===o?'on':''}" data-act="nmins" data-v="${o}">${o}</button>`).join('')}</span></div>
+   <div class="sr"><div class="tx"><div class="tt">Alarma con sonido</div><div class="ts">Suena y se queda en pantalla hasta que la cierres</div></div>${sw(S.notif.sound,'nf','data-k="sound"')}</div></div>
    <div class="sl"><div class="sr"><div class="tx"><div class="tt">Resumen por la mañana</div><div class="ts">A las 08:00 con lo que tienes ese día</div></div>${sw(S.notif.brief,'nf','data-k="brief"')}</div>
    <div class="sr"><div class="tx"><div class="tt">Tareas atrasadas</div><div class="ts">Un aviso a las 20:00 si queda algo</div></div>${sw(S.notif.late,'nf','data-k="late"')}</div></div>
-   <div class="pacts" style="justify-content:flex-start"><button class="tonal" data-act="testnotif">${ic('bell',18)}Probar aviso</button></div>`;
+   <div class="pacts" style="justify-content:flex-start"><button class="tonal" data-act="testnotif">${ic('bell',18)}Probar aviso</button></div><p class="hint">${withAppClosed(isGuest())?'Llegan aunque la app esté cerrada.':isGuest()?'Sin cuenta, los avisos solo llegan con la app abierta. Inicia sesión para recibirlos siempre.':'En este dispositivo solo llegan con la app abierta.'}</p>`;
   if(id==='wa')return back('WhatsApp')+(S.wa.linked?`<p class="note">Escribe a tu propio chat, por ejemplo "examen de redes el 17 a las 10", y se crea solo.</p>
    <div class="sl"><div class="sr"><div class="tx"><div class="tt">Resumen diario</div><div class="ts">Cada mañana con lo que tienes ese día</div></div>${sw(S.wa.brief,'wo','data-k="brief"')}</div>
    <div class="sr"><div class="tx"><div class="tt">Crear tareas desde el chat</div><div class="ts">También con notas de voz</div></div>${sw(S.wa.chat,'wo','data-k="chat"')}</div>
@@ -988,11 +974,28 @@ function createApp(host,opts={}){
    +opt('del','Borrarlos también',`Se eliminan ${CF.n===1?'con él':'los '+CF.n}. Puedes deshacerlo justo después.`);
   L.querySelector('.cf-go').textContent=CF.mode==='del'?'Eliminar todo':'Eliminar'}
  // un evento repetido se guarda como varias copias con el mismo título, calendario, hora y repetición
- const seriesOf=x=>x.rep?S.items.filter(y=>y.rep===x.rep&&y.ty===x.ty&&y.t===x.t&&sameId(y.cal,x.cal)&&y.s===x.s):[x];
+ const seriesOf=x=>x.rep&&x.ser?S.items.filter(y=>y.ser===x.ser):x.rep?S.items.filter(y=>!y.ser&&y.rep===x.rep&&y.ty===x.ty&&y.t===x.t&&sameId(y.cal,x.cal)&&y.s===x.s):[x];
+ const clean=x=>{Object.keys(x).forEach(z=>x[z]===undefined&&delete x[z]);return x};
+ const alone=x=>{delete x.rep;delete x.ser;delete x.wd;delete x.until};
+ // sustituye unas copias por una serie nueva con esos campos; lo que ya estaba hecho sigue hecho en su día
+ function putSeries(old,f,base,shift=0){const ser='s'+uid(),by=new Map(old.map(y=>[K(addD(FK(y.day),shift)),y])),gone=new Set(old);
+  const its=repDays(base,f,TK).map(day=>{const y=by.get(day);return clean({o:99,sub:old[0]?.sub||'',...(old[0]?.area?{area:old[0].area}:{}),...(y?.done?{done:true}:{}),...(y?._src?{_src:y._src}:{}),...f,day,ser,id:copyId(ser,day)})});
+  if(!its.length)return[];its.slice(0,1).forEach(y=>ui.fresh.add(y.id));S.items=S.items.filter(y=>!gone.has(y)).concat(its);return its}
+ const endBefore=(list,day)=>list.forEach(y=>{if(y.ser)y.until=K(addD(FK(day),-1))});
+ const ruleOf=x=>[x.rep||'',x.until||'',[...(x.wd||[])].sort()].join('|');
+ // x ya guardado, f los campos nuevos, mode: one, next o all
+ function editSeries(x,f,mode){const ser=seriesOf(x).sort((a,b)=>a.day.localeCompare(b.day)),shift=Math.round((FK(f.day)-FK(x.day))/864e5);
+  if(mode==='one'){const{rep,wd,until}=x;Object.assign(x,f,f.rep?{rep,wd,until}:{});clean(x);if(!f.rep)alone(x);return 1}
+  const tg=mode==='all'?ser:ser.filter(y=>y.day>=x.day),rest=ser.filter(y=>!tg.includes(y));
+  if(!f.rep){endBefore(rest,x.day);const out=new Set(tg);out.delete(x);S.items=S.items.filter(y=>!out.has(y));Object.assign(x,f);clean(x);alone(x);return 1}
+  if(!shift&&ruleOf(x)===ruleOf(f)){tg.forEach(y=>{Object.assign(y,f,{day:y.day});clean(y)});return tg.length}
+  if(shift&&f.wd&&ruleOf(x)===ruleOf(f))f.wd=[...new Set(f.wd.map(d=>d===FK(x.day).getDay()?FK(f.day).getDay():d))].sort();
+  const n=putSeries(tg,f,mode==='all'?K(addD(FK(ser[0].day),shift)):f.day,shift).length;if(n)endBefore(rest,x.day);return n}
  let RD=null;
- function askRepDel(x){const ser=seriesOf(x),next=ser.filter(y=>y.day>=x.day).length;RD={id:x.id,mode:'one'};
-  const opt=(v,t,sm)=>`<div class="cf-o ${v==='one'?'on':''}" data-act="rdopt" data-v="${v}" role="radio" tabindex="0" aria-checked="${v==='one'}"><span class="cf-r"></span><div><b>${t}</b><small>${sm}</small></div></div>`;
-  open('sheet conf',`<div class="grabz"><i></i></div><div class="pbody"><span class="cf-ic">${ic('trash',24)}</span><h2 class="cf-h">¿Eliminar «${esc(x.t)}»?</h2><p class="cf-p">Se repite ${REP[x.rep].toLowerCase()}: hay ${ser.length} en tu calendario.</p><div class="cf-opts" role="radiogroup" aria-label="Qué repeticiones borrar">${opt('one','Solo este',dayName(x.day))}${next>1&&next<ser.length?opt('next','Este y los siguientes',next+' en total'):''}${opt('all','Todos',ser.length+' en total')}</div><div class="cf-acts"><button class="tonal" data-act="close">Cancelar</button><button class="filled cf-go" data-act="rdgo">Eliminar</button></div></div>`)}
+ function askRep(x,edit){const ser=seriesOf(x),next=ser.filter(y=>y.day>=x.day).length,rule=edit&&edit.rep&&ruleOf(edit)!==ruleOf(x),first=rule?'next':'one';RD={id:x.id,mode:first,edit};
+  const opt=(v,t,sm)=>`<div class="cf-o ${v===first?'on':''}" data-act="rdopt" data-v="${v}" role="radio" tabindex="0" aria-checked="${v===first}"><span class="cf-r"></span><div><b>${t}</b><small>${sm}</small></div></div>`;
+  open('sheet conf',`<div class="grabz"><i></i></div><div class="pbody"><span class="cf-ic"${edit?' style="background:var(--c2);color:var(--on)"':''}>${ic(edit?'repeat':'trash',24)}</span><h2 class="cf-h">${edit?'¿Qué quieres cambiar?':`¿Eliminar «${esc(x.t)}»?`}</h2><p class="cf-p">${edit?`«${esc(x.t)}» se repite`:'Se repite'} ${repL(x).replace('Cada','cada')}.</p><div class="cf-opts" role="radiogroup" aria-label="${edit?'Qué repeticiones cambiar':'Qué repeticiones borrar'}">${rule?'':opt('one','Solo este',dayName(x.day))}${rule||next>1&&next<ser.length?opt('next','Este y los siguientes','Los anteriores se quedan como están'):''}${opt('all','Todos',edit?'También los que ya han pasado':ser.length+' en total')}</div><div class="cf-acts"><button class="tonal" data-act="close">Cancelar</button><button class="filled ${edit?'':'cf-go'}" data-act="rdgo">${edit?'Guardar':'Eliminar'}</button></div></div>`)}
+ const askRepDel=x=>askRep(x),askRepEdit=(x,f)=>askRep(x,f);
  // antes de importar se eligen las categorías (roles); lo desmarcado no se importa, ni sus eventos
  let IMP=null;
  const impKeep=(evs,skip)=>evs.filter(it=>!(skip||[]).includes(it.cat||''));
@@ -1062,25 +1065,25 @@ function createApp(host,opts={}){
    case 'settings':closeMenu();openSettings(el.dataset.to);break;
    case 'close':close(el.closest('.ov'));break;
    case 'install':if(window.__hubInstall){window.__hubInstall.prompt();window.__hubInstall.userChoice.finally(()=>{window.__hubInstall=null})}else snack(/iphone|ipad/i.test(navigator.userAgent)?'En Safari pulsa Compartir y luego Añadir a pantalla de inicio':'Abre el menú del navegador y elige Instalar aplicación');break;
-   case 'logout':close(top);setTimeout(async()=>{await logoutUser();opts.onLogout&&opts.onLogout()},250);break;
+   case 'logout':close(top);setTimeout(async()=>{await stopPush();await logoutUser();opts.onLogout&&opts.onLogout()},250);break;
    case 'delacc':{const note=top.querySelector('[data-pages]').lastElementChild.querySelector('[data-delnote]');if(note.hidden){note.hidden=false;el.innerHTML=ic('trash',18)+'Confirmar: borrar mi cuenta';break}el.disabled=true;try{await deleteAccount(USER.uid);await logoutUser();opts.onLogout&&opts.onLogout()}catch(err){el.disabled=false;snack('No se pudo eliminar la cuenta. Inténtalo de nuevo.')}break}
    case 'savename':{const inp=top.querySelector('[data-name]'),v=inp.value.trim();if(!v){inp.focus();break}try{const upd=await updateUserProfileData({displayName:v});USER={...USER,...upd,displayName:v};refreshPage(top);render();snack('Nombre actualizado')}catch{snack('No se pudo guardar el nombre')}break}
    /* menú contextual */
    case 'm-focus':case 'm-prog':case 'm-done':case 'm-tom':case 'm-edit':case 'm-del':case 'm-dup':case 'm-link':{const p=el.closest('.pop'),x=byId(p.dataset.id);closeMenu();
     if(a==='m-del'&&seriesOf(x).length>1){askRepDel(x);break}if(a==='m-focus'){openFocus(x.id);break}if(a==='m-edit'){openForm(x.ty,x);break}if(a==='m-link'){if(x.link)window.open(x.link,'_blank','noopener');else{openForm(x.ty,x);form.xopen='link';syncForm(stack[stack.length-1])}break}
-    snap();if(a==='m-prog')x.prog=x.prog?0:1;if(a==='m-done'){x.done=!x.done;x.prog=0}if(a==='m-tom'){x.day=K(addD(FK(x.day<TK?TK:x.day),1));delete x.s;delete x.e}if(a==='m-del')S.items=S.items.filter(i=>i!==x);if(a==='m-dup'){const id=uid();S.items.push({...x,id,day:K(addD(FK(x.day),1))});ui.fresh.add(id)}
+    snap();if(a==='m-prog')x.prog=x.prog?0:1;if(a==='m-done'){x.done=!x.done;x.prog=0}if(a==='m-tom'){x.day=K(addD(FK(x.day<TK?TK:x.day),1));delete x.s;delete x.e}if(a==='m-del')S.items=S.items.filter(i=>i!==x);if(a==='m-dup'){const id=uid();const y={...x,id,day:K(addD(FK(x.day),1))};alone(y);S.items.push(y);ui.fresh.add(id)}
     commit();snack({'m-prog':x.prog?'En curso':'Quitada de en curso','m-done':x.done?'Hecho':'Pendiente otra vez','m-tom':'Pasada a '+dayName(x.day).toLowerCase(),'m-del':'Eliminado','m-dup':'Duplicado para mañana'}[a],true);break}
    /* formulario */
    case 'fkind':{const L=el.closest('.ov');form.ty=el.dataset.v;if(!form.touched.has('dur'))form.dur=form.ty==='task'?.5:1;if(form.alarm==='No'&&form.ty==='ev')form.alarm='10 min';el.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));L.querySelector('[data-parse]').placeholder=form.ty==='task'?'¿Qué tienes que hacer?':'¿Qué tienes y cuándo?';syncForm(L);break}
    case 'qpick':e.stopPropagation();quickPick(el);break;
-   case 'qset':{const L=stack[stack.length-1];closeMenu();qset(el.dataset.k,el.dataset.v,L);break}
-   case 'nmins':el.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));S.notif.mins=el.dataset.v;save();break;
+   case 'qset':{const L=stack[stack.length-1],k=el.dataset.k;if(['rep','wd','until'].includes(k)&&(k!=='rep'||el.dataset.v)){e.stopPropagation();qset(k,el.dataset.v,L);reRep(L)}else{closeMenu();qset(k,el.dataset.v,L)}break}
+   case 'nmins':el.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));S.notif.mins=el.dataset.v;commit();break;
    case 'save':saveForm(el.closest('.ov'));break;
    case 'fdel':{const L=el.closest('.ov'),x=byId(form.id);if(x&&seriesOf(x).length>1){close(L);setTimeout(()=>askRepDel(x),200);break}snap();S.items=S.items.filter(i=>i!==x);close(L);commit();snack('Eliminado',true);break}
    /* ficha */
    case 'd-done':case 'd-focus':case 'd-prog':case 'd-tom':case 'd-edit':case 'd-del':case 'd-dup':{const L=el.closest('.ov'),x=byId(L.dataset.id);if(!x)break;
     if(a==='d-del'&&seriesOf(x).length>1){close(L);setTimeout(()=>askRepDel(x),200);break}if(a==='d-focus'){close(L);setTimeout(()=>openFocus(x.id),200);break}if(a==='d-edit'){close(L);setTimeout(()=>openForm(x.ty,x),200);break}
-    snap();if(a==='d-done'){x.done=!x.done;x.prog=0;buzz()}if(a==='d-prog')x.prog=x.prog?0:1;if(a==='d-tom'){x.day=K(addD(FK(x.day<TK?TK:x.day),1));if(x.ty==='task'){delete x.s;delete x.e}}if(a==='d-del')S.items=S.items.filter(i=>i!==x);if(a==='d-dup'){const id=uid();S.items.push({...x,id,day:K(addD(FK(x.day),1))});ui.fresh.add(id)}
+    snap();if(a==='d-done'){x.done=!x.done;x.prog=0;buzz()}if(a==='d-prog')x.prog=x.prog?0:1;if(a==='d-tom'){x.day=K(addD(FK(x.day<TK?TK:x.day),1));if(x.ty==='task'){delete x.s;delete x.e}}if(a==='d-del')S.items=S.items.filter(i=>i!==x);if(a==='d-dup'){const id=uid();const y={...x,id,day:K(addD(FK(x.day),1))};alone(y);S.items.push(y);ui.fresh.add(id)}
     close(L);commit();snack({'d-done':x.done?'Hecho: '+esc(x.t):'Pendiente otra vez','d-prog':x.prog?'En curso':'En pausa','d-tom':'Pasado a '+dayName(x.day).toLowerCase(),'d-del':'Eliminado','d-dup':'Duplicado para mañana'}[a],true);break}
    /* noticias: valorar */
    case 'nrate':{const n=findNews(el.dataset.id);if(!n)break;const v=+el.dataset.v;e.stopPropagation();if(v>0&&S.rated[n.id]===1){delete S.rated[n.id];S.interest[n.c]=(S.interest[n.c]||0)-1.5;commit();break}snap();S.rated[n.id]=v;S.interest[n.c]=(S.interest[n.c]||0)+(v>0?1.5:-1.5);recordSwipe(n.id,n.ck,v>0?'like':'dislike');if(v<0){el.closest('.ncard,.mo-card,.mo-hero')?.classList.add('gone');setTimeout(()=>{commit();snack('Verás menos noticias como esta',true)},280)}else{commit();snack(`Verás más de ${n.c}`)}break}
@@ -1108,7 +1111,8 @@ function createApp(host,opts={}){
    case 'accent':S.accent=el.dataset.v;save();applyTheme();APPS.forEach(x=>x.refresh());break;
    case 'nf':{const k=el.dataset.k;S.notif[k]=!S.notif[k];commit();break}
    case 'wo':{const k=el.dataset.k;S.wa[k]=!S.wa[k];el.classList.toggle('on',S.wa[k]);el.setAttribute('aria-checked',S.wa[k]);save();break}
-   case 'testnotif':if('Notification' in window){const p=Notification.permission==='granted'?'granted':await Notification.requestPermission();if(p==='granted'){new Notification('Así se verán tus avisos',{body:'Te avisaré antes de cada evento',icon:'/logo.png'});snack('Aviso enviado')}else snack('Permite las notificaciones en tu navegador para recibir avisos')}else snack('Este navegador no admite notificaciones');break;
+   case 'allownotif':await askPermission();refreshPage(top);api.notices(0);break;
+   case 'testnotif':if(permission()==='default')await askPermission();if(permission()==='granted'){await show('Así se verán tus avisos','Te avisaré antes de cada evento','prueba',S.notif.sound).catch(()=>{});snack('Aviso enviado')}else snack('Permite las notificaciones para este sitio en los ajustes');refreshPage(top);break;
    case 'wa-code':{const inp=top.querySelector('[data-phone]'),ph=(inp?.value||'').replace(/[^\d]/g,'');if(ph.length<9){top.querySelector('[data-phoneerr]').hidden=false;inp?.focus();break}el.disabled=true;el.textContent='Pidiendo código…';const r=await requestBaileysPairingCode(ph,true);ui.waCode=r?.pairingCode||r?.code||null;ui.waErr=ui.waCode?'':'El servidor no ha devuelto un código. Inténtalo de nuevo en unos segundos.';refreshPage(top);break}
    case 'wa-check':{el.disabled=true;el.textContent='Comprobando…';const st=await getBaileysStatus();ui.waStatus=st;S.wa.linked=!!(st&&(st.connected||st.status==='connected'||st.status==='open'));commit();snack(S.wa.linked?'WhatsApp vinculado':'Todavía no está vinculado');break}
    case 'wa-brief':{const r=await triggerMidnightBriefing();snack(r?'Resumen enviado a tu WhatsApp':'No se pudo enviar el resumen');break}
@@ -1125,7 +1129,7 @@ function createApp(host,opts={}){
     if(!/^(https?|webcal):\/\/\S+\.\S+/i.test(url)){errEl.hidden=false;errEl.textContent='El enlace debe empezar por https:// o webcal://';break}
     el.disabled=true;el.textContent='Descargando…';try{const evs=await fetchICS(url);el.disabled=false;el.textContent=c?'Actualizar':'Suscribir';
      if(c){snap();const ok=impKeep(evs,c.skip);S.items=S.items.filter(x=>!sameId(x.cal,c.id));ok.forEach(it=>S.items.push(fromICS(it,c.id)));c.synced=Date.now();commit();snack(`${ok.length} eventos sincronizados`,true)}
-     else{const nm=evs.name||(/teamup\.com/i.test(url)?'TeamUp':url.replace(/^\w+:\/\//,'').split('/')[0]);chooseImport(evs,nm,(ok,skip)=>{snap();const id=addCalendarFrom(ok,nm,'sub',url);Object.assign(calOf(id),{skip,synced:Date.now()});commit();snack(`${ok.length} eventos sincronizados`,true)})}}
+     else{const nm=evs.name||(/teamup\.com/i.test(url)?'TeamUp':url.replace(/^\w+:\/\//,'').split('/')[0]);chooseImport(evs,nm,(ok,skip)=>{snap();const id=addCalendarFrom(ok,nm,'sub',url);Object.assign(calOf(id),{skip,synced:Date.now()});commit();document.activeElement?.blur();refreshPage(top);snack(`${ok.length} eventos sincronizados`,true)})}}
     catch(err){errEl.hidden=false;errEl.textContent='No se pudo descargar ese calendario. Comprueba que el enlace sea público o descarga el archivo .ics y añádelo en Archivo.';el.disabled=false;el.textContent=c?'Actualizar':'Suscribir'}break}
    case 'join':{const inp=top.querySelector('[data-join]'),v=normalizeShareCode(inp.value),errEl=top.querySelector('[data-joinerr]');if(v.length<6){errEl.hidden=false;errEl.textContent='Pega el código que te han pasado, por ejemplo HUB-CAL-8F42-9D17';inp.focus();break}if(S.cals.some(c=>c.code===v)){snack('Ya estás en ese calendario');break}el.disabled=true;el.textContent='Buscando…';try{const data=await fetchSharedCalendar(v);snap();const used=S.cals.map(c=>c.h),id='shared-'+v;S.cals.push({id,n:data.calendar?.name||'Compartido',h:HUE_KEYS.find(k=>!used.includes(k))||'teal',ty:'shared',code:v,edit:false});(data.events||[]).forEach(ev=>S.items.push({...fromOld(ev,(S.roles[0]||NO_ROLE).id),cal:id}));commit();watchShared();snack('Te has unido al calendario',true)}catch(err){errEl.hidden=false;errEl.textContent=err.message||'No se encontró ese calendario';el.disabled=false;el.textContent='Unirse'}break}
    case 'mkshare':{const c=calOf(el.dataset.c);c.code=generateShareCode();commit();refreshPage(top);snack('Código creado. Compártelo con quien quieras');break}
@@ -1161,7 +1165,8 @@ function createApp(host,opts={}){
    case 'arearole':{const a=(S.areas||[]).find(z=>z.id===el.dataset.a);if(!a)break;a.r=el.dataset.v;commit();break}
    case 'delarea':{const a=(S.areas||[]).find(z=>z.id===el.dataset.a);if(!a)break;snap();S.areas=S.areas.filter(z=>z!==a);if(ui.area===a.id)ui.area=null;close(top);commit();snack(`Área "${esc(a.n)}" eliminada`,true);break}
    case 'rdopt':{if(!RD)break;RD.mode=el.dataset.v;el.parentElement.querySelectorAll('.cf-o').forEach(o=>{o.classList.toggle('on',o===el);o.setAttribute('aria-checked',o===el)});break}
-   case 'rdgo':{const x=RD&&byId(RD.id);if(!x)break;const ser=seriesOf(x),gone=new Set(RD.mode==='all'?ser:RD.mode==='next'?ser.filter(y=>y.day>=x.day):[x]);RD=null;snap();S.items=S.items.filter(i=>!gone.has(i));const left=ser.filter(y=>!gone.has(y));if(left.length===1)delete left[0].rep;/* una sola copia con rep se pintaría repetida sin fin */close(el.closest('.ov'));commit();snack(gone.size>1?`Eliminados ${gone.size}`:'Eliminado',true);break}
+   case 'rdgo':{const x=RD&&byId(RD.id),R=RD;if(!x)break;RD=null;snap();if(R.edit){const n=editSeries(x,R.edit,R.mode);close(el.closest('.ov'));commit();snack(n>1?'Cambios guardados en la serie':'Cambios guardados',true);break}
+    const ser=seriesOf(x),gone=new Set(R.mode==='all'?ser:R.mode==='next'?ser.filter(y=>y.day>=x.day):[x]);S.items=S.items.filter(i=>!gone.has(i));const left=ser.filter(y=>!gone.has(y));if(R.mode==='next')endBefore(left,x.day);if(left.length===1)alone(left[0]);/* una sola copia con rep se pintaría repetida sin fin */close(el.closest('.ov'));commit();snack(gone.size>1?`Eliminados ${gone.size}`:'Eliminado',true);break}
    case 'cfopt':{if(!CF)break;CF.mode=el.dataset.v;paintCF();break}
    case 'cfto':{if(!CF)break;layer.querySelector('.pop')?.remove();const p=document.createElement('div');p.className='pop qpop';p.setAttribute('role','menu');p.innerHTML=cfTargets().map(o=>`<button class="${sameId(o.id,CF.to)?'sel':''}" data-act="cfset" data-v="${o.id}" role="menuitemradio" aria-checked="${sameId(o.id,CF.to)}"><span class="rk ${CF.kind==='cal'?'sq':''}" style="background:${CF.kind==='cal'?CV(o.id):RV(o.id)}"></span>${esc(o.n)}${sameId(o.id,CF.to)?ic('check',18):''}</button>`).join('');place(el,p);break}
    case 'cfset':{if(!CF)break;CF.to=el.dataset.v;CF.mode='move';closeMenu();paintCF();break}
@@ -1185,6 +1190,7 @@ function createApp(host,opts={}){
  host.addEventListener('change',e=>{const t=e.target;
   if(t.matches('[data-cnadd]')&&t.value){const o=tkOwner(t.dataset);if(o&&!o.conn.includes(t.value)){o.conn.push(t.value);afterNote(t)}}
   if(t.matches('[data-qdate]')&&t.value){closeMenu();qset('day',t.value,stack[stack.length-1])}
+  if(t.matches('[data-quntil]')){const L=stack[stack.length-1];qset('until',t.value,L);reRep(L)}
   if(t.matches('[data-qdur]')&&t.value){const[h,m]=t.value.split(':').map(Number),d=h+m/60;if(d>0){closeMenu();qset('dur',d,stack[stack.length-1])}}
   if(t.matches('[data-qtime]')&&t.value){closeMenu();const[h,m]=t.value.split(':').map(Number);qset('time',h+m/60,stack[stack.length-1])}
   if(t.matches('[data-calname]')&&t.value.trim()){calOf(t.dataset.calname).n=t.value.trim();commit()}
@@ -1219,7 +1225,10 @@ function createApp(host,opts={}){
   if(lk==='t'){const b=app.querySelector('[data-act=today]');if(b)b.click();else if(ui.view==='news')go('hoy');return true}
   if(ui.view==='cal'){if(k==='ArrowLeft'||k==='ArrowRight'){app.querySelector(`[data-act=${k==='ArrowLeft'?'prev':'next'}]`)?.click();return true}const m={d:'dia',s:'semana',w:'semana',m:'mes'}[lk];if(m){app.querySelector(`[data-act=mode][data-v=${m}]`)?.click();return true}}
   return false};
- const api={key:keyNav,fresh(id){ui.fresh.add(id)},net(on){snack(on?(isGuest()?'Conexión recuperada':'Conexión recuperada. Subiendo tus cambios'):(isGuest()?'Sin conexión. Noticias y Hub no funcionarán hasta que vuelva':'Sin conexión. Tus cambios se guardan aquí y se subirán al volver'))},sync(st){if(st==='login')snack('Para sincronizar tus dispositivos hay que volver a entrar. Lo que tienes aquí no se pierde.',false,'<button data-act="logout">Entrar</button>');else snack('Tus datos ya no caben en la nube o en este dispositivo. Descarga una copia en Ajustes.')},subs:refreshSubs,refresh(){render();stack.forEach(L=>{if(L.classList.contains('set'))refreshPage(L)})},refreshNews(){if(ui.view==='news'||(ui.view==='hoy'&&desk()))render()},hub:openHub,escape(){if(drag)return endDrag(true);if(layer.querySelector('.pop'))return closeMenu();if(host.classList.contains('fabopen'))return closeFab();if(stack.length)close()},newTask:()=>openForm('task'),coachOff(){layer.querySelector('.coach')?.remove()},host};
+ const api={key:keyNav,fresh(id){ui.fresh.add(id)},net(on){snack(on?(isGuest()?'Conexión recuperada':'Conexión recuperada. Subiendo tus cambios'):(isGuest()?'Sin conexión. Noticias y Hub no funcionarán hasta que vuelva':'Sin conexión. Tus cambios se guardan aquí y se subirán al volver'))},sync(st){if(st==='login')snack('Para sincronizar tus dispositivos hay que volver a entrar. Lo que tienes aquí no se pierde.',false,'<button data-act="logout">Entrar</button>');else snack('Tus datos ya no caben en la nube o en este dispositivo. Descarga una copia en Ajustes.')},subs:refreshSubs,widgets(){if(!Capacitor.isNativePlatform())return;clearTimeout(ui.wT);ui.wT=setTimeout(()=>syncWidgetData({tasks:S.items.filter(x=>!isHiddenCal(calOf(x.cal).id)).map(x=>({...toOld(x),role:roleOf(x.r).n})),calendarColor:getComputedStyle(document.documentElement).getPropertyValue('--p').trim()}),1200)},
+  // lo que se toca en un widget de Android
+  route(r){const q=String(r);if(/voice/.test(q))openHub();else if(/new-event/.test(q))openForm('ev');else if(/new-task/.test(q))openForm('task');else go(/calendar/.test(q)?'cal':'hoy')},
+  notices(wait){planPush(()=>planNotices({items:S.items,onDay:k=>onKey(k,true),notif:S.notif}),{uid:USER.uid,guest:isGuest(),loud:S.notif.sound},wait)},refresh(){render();stack.forEach(L=>{if(L.classList.contains('set'))refreshPage(L)})},refreshNews(){if(ui.view==='news'||(ui.view==='hoy'&&desk()))render()},hub:openHub,escape(){if(drag)return endDrag(true);if(layer.querySelector('.pop'))return closeMenu();if(host.classList.contains('fabopen'))return closeFab();if(stack.length)close()},newTask:()=>openForm('task'),coachOff(){layer.querySelector('.coach')?.remove()},host};
  let lastW=host.clientWidth;
  const ro=new ResizeObserver(()=>{const w=host.clientWidth;if(!w||w===lastW)return;lastW=w;render()});ro.observe(host);
  api.destroy=()=>{ac.abort();ro.disconnect();timers.forEach(clearInterval);clearInterval(ft);sharedSubs.forEach(un=>{try{un()}catch(e){}})};
@@ -1232,8 +1241,10 @@ export function mountHub(host,{user,onLogout}={}){
  resetSync();USER=user;S=loadState(user);UNDO=null;paintVars();applyTheme();
  SYNC='ok';const api=createApp(host,{onLogout});
  autoBackup(S,user,'Al abrir la app');
- const stopCloud=watchCloud(user,patch=>{if(patch.tasks.length<S.items.filter(x=>calOf(x.cal)?.ty!=='sub').length)autoBackup(S,user,'Antes de recibir cambios de otro dispositivo');const n=S.cals.length;UNDO=null;applyRemote(S,patch);paintVars();applyTheme();APPS.forEach(a=>{a.refresh();if(S.cals.length!==n)a.subs()});return S},
-  st=>{if(st===SYNC)return;SYNC=st;APPS.forEach(a=>{a.refresh();if(st!=='ok')a.sync(st)})});
+ // las series sin fecha de fin se alargan; con cuenta, después de sincronizar (para no revivir lo borrado en otro dispositivo)
+ const grow=()=>{const n=topUp(S.items,TK);if(!n.length)return;S.items.push(...n);persist(S,user);APPS.forEach(a=>a.refresh())};if(user.uid==='guest')grow();
+ const stopCloud=watchCloud(user,patch=>{if(patch.tasks.length<S.items.filter(x=>calOf(x.cal)?.ty!=='sub').length)autoBackup(S,user,'Antes de recibir cambios de otro dispositivo');const n=S.cals.length;UNDO=null;applyRemote(S,patch);paintVars();applyTheme();APPS.forEach(a=>{a.refresh();if(S.cals.length!==n)a.subs()});told();return S},
+  st=>{if(st==='ok')grow();if(st===SYNC)return;SYNC=st;APPS.forEach(a=>{a.refresh();if(st!=='ok')a.sync(st)})});
  const onKey=e=>{if(!ACTIVE)return;const typing=e.target.matches('input,textarea,select');
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();ACTIVE.hub()}
   else if(e.key==='Escape')ACTIVE.escape();
@@ -1243,8 +1254,9 @@ export function mountHub(host,{user,onLogout}={}){
  const onHide=()=>{if(document.visibilityState==='hidden')flushSync()},onNet=e=>{const on=e.type==='online';if(on)resync(S,USER);APPS.forEach(a=>a.net(on))};
  document.addEventListener('visibilitychange',onHide);addEventListener('pagehide',flushSync);addEventListener('online',onNet);addEventListener('offline',onNet);
  document.addEventListener('keydown',onKey);
- const clock=setInterval(()=>{if(tickClock())APPS.forEach(a=>a.refresh())},30000);
+ let day=TK;const clock=setInterval(()=>{if(tickClock())APPS.forEach(a=>a.refresh());if(TK!==day){day=TK;grow();told()}tickNotices()},30000);
+ told();checkInitialWidgetRoute(api.route);const offRoute=listenWidgetRoute(api.route);
  loadNews().then(()=>APPS.forEach(a=>a.refreshNews()));
- return ()=>{resetSync();stopCloud();document.removeEventListener('keydown',onKey);document.removeEventListener('visibilitychange',onHide);removeEventListener('pagehide',flushSync);removeEventListener('online',onNet);removeEventListener('offline',onNet);flushSync();clearInterval(clock);api.destroy();APPS.length=0;ACTIVE=null}
+ return ()=>{resetSync();stopCloud();document.removeEventListener('keydown',onKey);document.removeEventListener('visibilitychange',onHide);removeEventListener('pagehide',flushSync);removeEventListener('online',onNet);removeEventListener('offline',onNet);flushSync();clearInterval(clock);offRoute();api.destroy();APPS.length=0;ACTIVE=null}
 }
 export { mark }

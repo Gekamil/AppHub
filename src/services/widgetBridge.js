@@ -36,7 +36,8 @@ export async function syncWidgetData({ tasks = [], calendars = [], calendarColor
     const currentMonth = today.getMonth();
     const currentYear = today.getFullYear();
 
-    const pendingTasks = tasks.filter(t => !t.completed && !t.done);
+    const pendingTasks = tasks.filter(t => !t.completed && !t.done && (t.date || '') >= todayKey).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    const upcoming = pendingTasks;
 
     // 1. All Today's events with dynamic finish status and complete information
     const allTodayRawTasks = tasks.filter(t => {
@@ -59,7 +60,7 @@ export async function syncWidgetData({ tasks = [], calendars = [], calendarColor
     let todayEvents = todayEventsFull.slice(0, 5);
     if (todayEvents.length === 0) {
       // Fallback: pick the first 3 pending tasks
-      todayEvents = pendingTasks.slice(0, 3).map(t => ({
+      todayEvents = upcoming.slice(0, 3).map(t => ({
         id: t.id,
         time: t.time || 'Hoy',
         title: t.title || 'Tarea',
