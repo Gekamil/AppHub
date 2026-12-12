@@ -1660,8 +1660,30 @@ html .host .next.free small{color:var(--onv)}
 .hf-x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:none;background:var(--on);color:var(--s);display:grid;place-items:center;padding:0}
 .ov.hub .hub-att+.hub-in{border-top:1px solid var(--line)}
 .hub-in .icb{flex-shrink:0}
-.hub.rec .send{background:var(--err);color:#fff;animation:recp 1.6s ease-in-out infinite}
-@keyframes recp{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--err) 18%,transparent)}}
+/* hablando: el micro se convierte en el sello del logo girando, con ondas, y el texto va apareciendo encima */
+.hub-in .rx,.hub-in .wave{display:none}
+.hub.rec [data-act=hub-clip],.hub.rec .hub-in input{display:none}.hub.rec .hub-in .rx{display:grid}.hub.rec .hub-in{border-top:none}
+.hub-rec:empty{display:none}
+.hub-rec{flex-shrink:0;max-height:38vh;overflow-y:auto;scrollbar-width:none;padding:18px 22px 10px;border-top:1px solid var(--line);font-size:21px;line-height:1.4;font-weight:500;color:var(--on);overflow-wrap:anywhere;animation:recup .35s var(--out) both}
+.hub-rec .wait{color:var(--onv);font-weight:400}
+.hub-rec .in{animation:wordin .35s var(--out) both}
+.hub.rec .wave{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;height:48px;min-width:0}
+.wave i{width:4px;height:30px;border-radius:2px;background:var(--on);transform:scaleY(.14);opacity:.35;transition:opacity .3s;animation:wave 2.6s ease-in-out infinite alternate}
+.wave i:nth-child(3n){animation-delay:-.7s}.wave i:nth-child(3n+1){animation-delay:-1.5s}.wave i:nth-child(5n+2){animation-delay:-2.1s}
+.hub.talk .wave i{opacity:1;animation-name:wavet;animation-duration:.42s}.hub.talk .wave i:nth-child(4n+1){animation-duration:.55s}.hub.talk .wave i:nth-child(3n+2){animation-duration:.34s}
+.hub.recb .wave i{opacity:.35;animation:wave 1s ease-in-out infinite alternate}
+.hub.rec .send{position:relative;background:none;isolation:isolate}
+.hub.rec .send .ck{position:absolute;inset:-5px;width:auto;height:auto;z-index:-1;fill:var(--p);animation:ckin .5s var(--sp) both,spin 9s linear .5s infinite}
+.hub.rec .send>svg:last-child{animation:pop .3s var(--out) both}
+.hub.rec .send::before,.hub.rec .send::after{content:'';position:absolute;inset:0;border-radius:50%;background:var(--p);z-index:-2;animation:halo 2.4s ease-out infinite}
+.hub.rec .send::after{animation-delay:1.2s}.hub.recb .send::before,.hub.recb .send::after{display:none}.hub.recb .send .ck{animation:spin 1.6s linear infinite}
+@keyframes recup{from{opacity:0;transform:translateY(12px)}}
+@keyframes wordin{from{opacity:0}}
+@keyframes wave{from{transform:scaleY(.12)}to{transform:scaleY(.26)}}
+@keyframes wavet{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
+@keyframes ckin{from{transform:scale(.5) rotate(-120deg)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes halo{from{opacity:.28;transform:scale(1)}to{opacity:0;transform:scale(1.75)}}
 .hub-body .sec-h{margin:6px 0 -2px}.hub-body .sec-h h2{font-size:16px}
 .hlist{display:flex;flex-direction:column;gap:6px}
 .htask{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 12px;border-radius:14px;background:var(--c1);border:none;text-align:left;font-size:15px;color:var(--on)}
@@ -1674,7 +1696,7 @@ html .host .next.free small{color:var(--onv)}
 .tt.mem{white-space:normal;font-weight:400}.set .sr.wrap{flex-wrap:wrap}
 .hub-un :is(.hubbtn,.hubpill,.sfield,.hplus,.icb[data-act="hub"]){position:relative}
 .hub-un :is(.hubbtn,.hubpill,.sfield,.hplus,.icb[data-act="hub"])::after{content:'';position:absolute;top:2px;left:28px;width:10px;height:10px;border-radius:50%;background:var(--err);border:2px solid var(--s)}
-@media (prefers-reduced-motion:reduce){.hub.rec .send,.msg.new{animation:none}}
+@media (prefers-reduced-motion:reduce){.msg.new,.hub.rec .send *,.hub.rec .send::before,.hub.rec .send::after,.wave i,.hub-rec,.hub-rec .in{animation:none!important}.hub.rec .send::before,.hub.rec .send::after{display:none}}
 .hfile img{box-sizing:border-box;border:1px solid var(--c3);border-radius:14px}
 @media (max-width:600px){.bub .hcard{min-width:min(320px,56vw)}.hcard .hrow{flex-wrap:wrap;row-gap:0}.hcard .hrow span{flex:1 1 55%}.hcard .hrow em{width:100%;padding-left:19px}.hcard .hrow svg+span+em{padding-left:32px}}
 .hub-un :is(.hplus,.icb[data-act="hub"])::after{left:auto;right:0}

@@ -47,6 +47,32 @@ export async function record() {
     },
   }
 }
+// Dictado del propio navegador: va escribiendo mientras se habla. onText(texto) en cada cambio; onEnd(error) si termina solo
+// (tras un silencio o por un fallo). Devuelve null donde no existe, y entonces se graba y se pasa a texto al final.
+export function listen(onText, onEnd) {
+  const SR = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition
+  if (!SR || navigator.standalone) return null // en un iPhone con la app instalada arranca pero no devuelve nada
+  return new Promise((ok, no) => {
+    const r = new SR()
+    let done = '', now = '', heard = false, quiet = 0, err = '', off = null, dead = false
+    const all = () => [done, now].join(' ').replace(/\s+/g, ' ').trim()
+    r.lang = 'es-ES'; r.interimResults = true; r.continuous = !/Android/i.test(navigator.userAgent) // en Android, continuo repite palabras
+    r.onstart = () => ok({
+      cancel() { off = () => {}; r.abort() },
+      stop: () => new Promise((fin) => { if (dead) return fin(all()); off = () => fin(all()); r.stop(); setTimeout(off, 2000) }),
+    })
+    r.onresult = (e) => { if (off && dead) return; heard = true; now = [...e.results].map((x) => x[0].transcript).join(' '); onText(all()) }
+    r.onerror = (e) => { if (!/no-speech|aborted/.test(e.error)) err = e.error }
+    r.onend = () => {
+      done = all(); now = ''
+      if (off) { dead = true; return off() }
+      // se para solo en cada pausa: sigue escuchando, y acaba cuando hay un rato de silencio
+      if (!err && (heard || (!done && !quiet++))) { heard = false; try { return r.start() } catch { /* sigue abajo */ } }
+      dead = true; no(new Error(err || 'fin')); onEnd(err)
+    }
+    try { r.start() } catch (e) { no(e) }
+  })
+}
 export const hush = () => window.speechSynthesis?.cancel()
 export function say(text) {
   if (!window.speechSynthesis) return

@@ -12,7 +12,7 @@ import { syncWidgetData, checkInitialWidgetRoute, listenWidgetRoute } from '../s
 import { logoutUser, deleteAccount, updateUserProfileData, watchCloudDoc } from '../services/firebase'
 import { fits, kwOf } from './areas'
 import { makeTools, runAgent, changes, doing, checkIns, brief, toNote, RULES } from './agent'
-import { ask, wake, record, say, hush, forAI } from './chatio'
+import { ask, wake, record, listen, say, hush, forAI } from './chatio'
 import { getDailyNews, recordSwipe } from '../services/newsService'
 import { generateShareCode, fetchSharedCalendar, normalizeShareCode } from '../services/sharedCalendarService'
 import { API_BASE, getBaileysStatus, requestBaileysPairingCode, requestBaileysDisconnect, triggerMidnightBriefing } from '../services/baileysBridge'
@@ -944,19 +944,26 @@ function createApp(host,opts={}){
  const unread=()=>S.chat.some(m=>!m.me&&m.at>S.hubAt)||S.chat.some(m=>m.ask?.st==='wait');
  function openHub(talk){if(hubL())return;wake();H.tab='chat';const L=open('full hub',`<div class="hub-top"><button class="icb" data-act="close" aria-label="Volver">${ic('cl')}</button><div class="hub-t">${mark(30)}Hub</div><button class="icb" data-act="settings" data-to="hub" aria-label="Ajustes de Hub" title="Ajustes de Hub">${ic('tune')}</button></div>
   <div class="cbg hubtabs" role="tablist" aria-label="Secciones de Hub">${[['chat','Chat'],['tasks','Tareas'],['made','Creado']].map(([k,l])=>`<button data-act="hub-tab" data-v="${k}" role="tab">${l}<i></i></button>`).join('')}</div>
-  <div class="hub-body" data-hb aria-live="polite"></div><div class="hub-live" data-live></div><div class="hub-att" data-att></div>
-  <form class="hub-in" data-hubform><button type="button" class="icb" data-act="hub-clip" aria-label="Adjuntar foto o archivo" title="Adjuntar foto o archivo">${ic('plus')}</button><input type="file" data-hf multiple hidden><input data-q data-autofocus placeholder="Pregunta, busca o pide algo" autocomplete="off" enterkeyhint="send" aria-label="Mensaje para Hub"><button class="send" data-send aria-label="Enviar"></button></form>`,()=>{H.rec?.r?.cancel();H.rec=null;hush()});
+  <div class="hub-body" data-hb aria-live="polite"></div><div class="hub-live" data-live></div><div class="hub-att" data-att></div><div class="hub-rec" data-rec></div>
+  <form class="hub-in" data-hubform><button type="button" class="icb" data-act="hub-clip" aria-label="Adjuntar foto o archivo" title="Adjuntar foto o archivo">${ic('plus')}</button><button type="button" class="icb rx" data-act="hub-nomic" aria-label="Cancelar" title="Cancelar">${ic('x')}</button><input type="file" data-hf multiple hidden><input data-q data-autofocus placeholder="Pregunta, busca o pide algo" autocomplete="off" enterkeyhint="send" aria-label="Mensaje para Hub"><div class="wave" aria-hidden="true">${'<i></i>'.repeat(15)}</div><button class="send" data-send aria-label="Enviar"></button></form>`,()=>{H.rec?.r?.cancel();H.rec=null;hush()});
   L._low=true;S.hubAt=Math.max(S.hubAt,...S.chat.map(m=>m.at));save();paintHubs();L._seen=new Set(S.chat.map(m=>m.id));if(talk===true)hubMic()}
  function paintHubs(){host.classList.toggle('hub-un',unread());const L=hubL();if(!L)return;const b=L.querySelector('[data-hb]'),key=H.tab,low=L._low||b.scrollHeight-b.scrollTop-b.clientHeight<80,was=b.scrollTop,w=S.chat.filter(m=>m.ask?.st==='wait').length;
   const h=key==='tasks'?hubTasks():key==='made'?hubMade():hubBody(L);if(L._h!==h){L._h=h;b.innerHTML=h;fillImgs(b);if(key==='chat'&&low)b.scrollTop=b.scrollHeight;else b.scrollTop=L._t===key?was:0}L._t=key;L._low=false;if(L._seen)S.chat.forEach(m=>L._seen.add(m.id));
   L.querySelectorAll('[data-act=hub-tab]').forEach(t=>{const on=t.dataset.v===key;t.classList.toggle('on',on);t.setAttribute('aria-selected',on);t.querySelector('i').textContent=t.dataset.v==='tasks'&&w?w:''});paintIn(L)}
  // el botón redondo: enviar si hay algo escrito, parar si está trabajando, y si no hablar
  function paintIn(L=hubL()){if(!L)return;const q=L.querySelector('[data-q]'),s=L.querySelector('[data-send]'),rec=H.rec,k=rec?'rec':q.value.trim()||H.att.length?'send':H.run?'stop':'mic';L.querySelector('[data-att]').innerHTML=chips(H.att,true);fillImgs(L.querySelector('[data-att]'));
-  L.classList.toggle('rec',!!rec);q.placeholder=rec?rec.busy?'Pasando a texto…':'Te escucho. Pulsa al terminar':H.run?'Añade algo más':'Pregunta, busca o pide algo';q.readOnly=!!rec;if(s.dataset.k===k)return;s.dataset.k=k;
-  s.type=k==='send'?'submit':'button';s.dataset.act={send:'noop',stop:'hub-stop',mic:'hub-mic',rec:'hub-mic'}[k];s.innerHTML=ic({send:'up',stop:'stop',mic:'mic',rec:'check'}[k]);s.setAttribute('aria-label',{send:'Enviar',stop:'Parar',mic:'Hablar',rec:'Terminar de hablar'}[k])}
- async function hubMic(){if(H.rec){const r=H.rec;if(r.busy||!r.r)return;clearTimeout(r.t);r.busy=true;hubL().querySelector('[data-send]').dataset.k='';paintIn();let t='';try{t=await r.r.stop();if(!t&&H.rec===r)snack('No he oído nada')}catch(e){snack(navigator.onLine?'No he podido entender el audio. Prueba otra vez o escríbelo':'Para hablar hace falta conexión')}if(H.rec!==r)return;H.rec=null;const L=hubL();paintIn(L);if(t&&L)hubSay(L,t,{voice:1});return}
-  hush();if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){snack('Este dispositivo no deja grabar audio');return}const me=H.rec={};paintIn();
-  try{const r=await record();if(H.rec!==me){r.cancel();return}me.r=r;me.t=setTimeout(hubMic,60000);buzz()}catch(e){if(H.rec===me)H.rec=null;paintIn();snack('Para hablar, permite el micrófono en los ajustes del navegador o del móvil')}}
+  L.classList.toggle('rec',!!rec);L.classList.toggle('recb',!!rec?.busy);paintRec(L);q.placeholder=H.run?'Añade algo más':'Pregunta, busca o pide algo';q.readOnly=!!rec;if(s.dataset.k===k)return;s.dataset.k=k;
+  s.type=k==='send'?'submit':'button';s.dataset.act={send:'noop',stop:'hub-stop',mic:'hub-mic',rec:'hub-mic'}[k];s.innerHTML=(k==='rec'?`<svg class="ck" viewBox="0 0 100 100" aria-hidden="true"><path d="${COOKIE}"/></svg>`:'')+ic({send:'up',stop:'stop',mic:'mic',rec:'up'}[k]);s.setAttribute('aria-label',{send:'Enviar',stop:'Parar',mic:'Hablar',rec:'Enviar lo que he dicho'}[k])}
+ // lo que se va diciendo, palabra a palabra: solo las nuevas entran con animación
+ function paintRec(L=hubL()){const b=L?.querySelector('[data-rec]'),r=H.rec;if(!b)return;if(!r){b.innerHTML='';return}const hb=L.querySelector('[data-hb]'),low=hb.scrollHeight-hb.scrollTop-hb.clientHeight<80,w=(r.txt||'').split(' ').filter(Boolean),n=Math.min(r.n||0,w.length);r.n=w.length;
+  b.innerHTML=w.length?`<p>${w.map((x,i)=>`<span${i>=n?' class="in"':''}>${esc(x)}</span>`).join(' ')}</p>`:`<p class="wait">${r.busy?'Pasando a texto…':r.r?'Te escucho…':'Un momento…'}</p>`;b.scrollTop=b.scrollHeight;if(low)hb.scrollTop=hb.scrollHeight}
+ async function hubMic(){const r0=H.rec;if(r0){if(r0.busy||!r0.r)return;clearTimeout(r0.t);r0.busy=true;paintIn();let t='';try{t=await r0.r.stop();if(!t&&H.rec===r0)snack('No he oído nada')}catch(e){snack(navigator.onLine?'No he podido entender el audio. Prueba otra vez o escríbelo':'Para hablar hace falta conexión')}if(H.rec!==r0)return;H.rec=null;const L=hubL();paintIn(L);if(t&&L)hubSay(L,t,{voice:1});return}
+  hush();const me=H.rec={txt:''},on=(r,ms)=>{if(H.rec!==me){r.cancel();return}me.r=r;clearTimeout(me.t);me.t=setTimeout(()=>H.rec===me&&hubMic(),ms);paintIn();buzz()};paintIn();
+  const no=t=>{if(H.rec===me)H.rec=null;paintIn();snack(t)},NO='Para hablar, permite el micrófono en los ajustes del navegador o del móvil';
+  const tape=async()=>{if(H.rec!==me)return;me.r=null;if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return no('Este dispositivo no deja grabar audio');try{on(await record(),60000);hubL()?.classList.add('talk')}catch(e){no(NO)}};
+  let live=false;hubL()?.classList.remove('talk');
+  try{const r=await listen(t=>{if(H.rec!==me)return;me.txt=t;const L=hubL();L?.classList.add('talk');clearTimeout(me.q);me.q=setTimeout(()=>L?.classList.remove('talk'),900);paintRec()},err=>{if(!live||H.rec!==me)return;if(err&&!me.txt)tape();else hubMic()});
+   if(!r)return tape();live=true;on(r,180000)}catch(e){e.message==='not-allowed'?no(NO):tape()}}
  async function hubAttach(list){for(const f of list.slice(0,5-H.att.length)){try{H.att.push(await addFile(f,USER))}catch(e){snack(esc(e.message))}paintIn()}}
  // lo que Hub hace por su cuenta: resumen de la mañana, toques durante el día y rutinas
  const said=k=>S.duet.said.includes(k),tell=(k,m)=>{S.duet={...S.duet,last:Date.now(),said:[...S.duet.said,k].slice(-60)};post({id:'a'+k,...m});hubNudge(m.t)};
@@ -1315,7 +1322,7 @@ function createApp(host,opts={}){
    case 'hub-tab':H.tab=el.dataset.v;top._low=true;paintHubs();break;
    case 'hub-ok':hubDecide(el.dataset.id,el.dataset.v);break;
    case 'hub-stop':if(H.run){H.wait.forEach((ok,id)=>{setMsg(id,{ask:{...S.chat.find(m=>m.id===id).ask,args:undefined,st:'no'}});ok(false)});H.wait.clear();H.run?.ctl.abort()}break;
-   case 'hub-mic':hubMic();break;
+   case 'hub-mic':hubMic();break;case 'hub-nomic':{const r=H.rec;H.rec=null;clearTimeout(r?.t);r?.r?.cancel();paintIn();break}
    case 'hub-clip':top.querySelector('[data-hf]').click();break;
    case 'hub-unatt':{const f=H.att.find(z=>z.id===el.dataset.f);H.att=H.att.filter(z=>z!==f);if(f)forget([f.id]);paintIn();break}
    case 'hub-file':{const m=S.chat.find(m=>m.files?.some(f=>f.id===el.dataset.f));if(m)openFile(m,el.dataset.f);break}

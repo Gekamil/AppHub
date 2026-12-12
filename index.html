@@ -14,7 +14,22 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..700&display=swap" rel="stylesheet" crossorigin media="print" onload="this.media='all'" />
+    <style>
+      /* se pinta antes que la app, con el mismo fondo que la pantalla de inicio del móvil: sin hueco en blanco */
+      html { background: #fff } html.dark { background: #0e0e11 }
+      #boot { position: fixed; inset: 0; z-index: 99999; display: grid; place-items: center; background: #fff; --bk: #18181b; --bs: #fff; transition: opacity .28s ease-out }
+      [data-accent=violeta] #boot { --bk: #5b45d6 } [data-accent=azul] #boot { --bk: #2f5bd3 } [data-accent=verde] #boot { --bk: #1f7a55 } [data-accent=rosa] #boot { --bk: #b0306a }
+      .dark #boot { background: #0e0e11 } .dark #boot p { color: #a6a6ae } .dark[data-accent=tinta] #boot { --bk: #f2f2f4; --bs: #18181b }
+      .dark[data-accent=violeta] #boot { --bk: #b9a9ff; --bs: #1d1446 } .dark[data-accent=azul] #boot { --bk: #a9bdff; --bs: #0e2a80 } .dark[data-accent=verde] #boot { --bk: #86d6ae; --bs: #003822 } .dark[data-accent=rosa] #boot { --bk: #ffa8c6; --bs: #650035 }
+      #boot svg { overflow: visible; transition: transform .28s ease-out }
+      #boot .bk { transform-origin: 50px 50px; animation: bk 1.5s cubic-bezier(.65, 0, .35, 1) infinite }
+      #boot p { position: absolute; left: 24px; right: 24px; bottom: 14vh; text-align: center; font: 15px/1.5 Lexend, system-ui, sans-serif; color: #6b6b72 }
+      #boot button { display: block; margin: 14px auto 0; height: 44px; padding: 0 22px; border: 0; border-radius: 22px; background: var(--bk); color: var(--bs); font: inherit; cursor: pointer }
+      #boot.out { opacity: 0; pointer-events: none } #boot.out svg { transform: scale(1.12) }
+      @keyframes bk { to { transform: rotate(40deg) } }
+      @media (prefers-reduced-motion: reduce) { #boot .bk { animation: none } }
+    </style>
     <script>
       (function() {
         try {
@@ -55,7 +70,12 @@
     </script>
   </head>
   <body class="overflow-x-hidden">
+    <div id="boot" role="status" aria-label="Cargando StudentHub"><svg width="132" height="132" aria-hidden="true" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path class="bk" d="M50.00 0.55L51.72 0.75L53.40 1.33L55.02 2.24L56.55 3.39L57.99 4.70L59.34 6.05L60.64 7.33L61.91 8.46L63.20 9.37L64.55 10.02L66.00 10.39L67.57 10.53L69.28 10.48L71.10 10.33L73.00 10.16L74.94 10.09L76.86 10.18L78.68 10.53L80.34 11.17L81.79 12.12L82.98 13.38L83.89 14.90L84.55 16.64L84.98 18.51L85.24 20.43L85.41 22.34L85.57 24.15L85.82 25.84L86.23 27.36L86.85 28.72L87.72 29.94L88.84 31.06L90.17 32.11L91.66 33.17L93.23 34.27L94.76 35.46L96.17 36.76L97.34 38.20L98.20 39.75L98.70 41.41L98.80 43.14L98.52 44.90L97.91 46.65L97.04 48.36L96.00 50.00L94.91 51.57L93.87 53.07L92.97 54.52L92.30 55.95L91.90 57.39L91.79 58.88L91.93 60.45L92.27 62.12L92.73 63.89L93.23 65.73L93.64 67.63L93.88 69.53L93.85 71.39L93.51 73.14L92.82 74.72L91.79 76.12L90.45 77.28L88.86 78.23L87.09 78.98L85.24 79.57L83.39 80.07L81.63 80.55L80.02 81.08L78.58 81.75L77.35 82.60L76.30 83.66L75.40 84.96L74.59 86.45L73.81 88.11L73.00 89.84L72.10 91.56L71.05 93.17L69.85 94.57L68.46 95.69L66.91 96.47L65.23 96.87L63.45 96.90L61.62 96.60L59.79 96.04L57.99 95.30L56.25 94.50L54.60 93.73L53.01 93.10L51.49 92.69L50.00 92.55L48.51 92.69L46.99 93.10L45.40 93.73L43.75 94.50L42.01 95.30L40.21 96.04L38.38 96.60L36.55 96.90L34.77 96.87L33.09 96.47L31.54 95.69L30.15 94.57L28.95 93.17L27.90 91.56L27.00 89.84L26.19 88.11L25.41 86.45L24.60 84.96L23.70 83.66L22.65 82.60L21.42 81.75L19.98 81.08L18.37 80.55L16.61 80.07L14.76 79.57L12.91 78.98L11.14 78.23L9.55 77.28L8.21 76.12L7.18 74.73L6.49 73.14L6.15 71.39L6.12 69.53L6.36 67.63L6.77 65.73L7.27 63.89L7.73 62.12L8.07 60.45L8.21 58.88L8.10 57.39L7.70 55.95L7.03 54.52L6.13 53.07L5.09 51.57L4.00 50.00L2.96 48.36L2.09 46.65L1.48 44.90L1.20 43.14L1.30 41.41L1.80 39.75L2.66 38.20L3.83 36.76L5.24 35.46L6.77 34.27L8.34 33.17L9.83 32.11L11.16 31.06L12.28 29.94L13.15 28.72L13.77 27.36L14.18 25.84L14.43 24.15L14.59 22.34L14.76 20.43L15.02 18.51L15.45 16.64L16.11 14.90L17.02 13.38L18.21 12.12L19.66 11.17L21.32 10.53L23.14 10.18L25.06 10.09L27.00 10.16L28.90 10.33L30.72 10.48L32.43 10.53L34.00 10.39L35.45 10.02L36.80 9.37L38.09 8.46L39.36 7.33L40.66 6.05L42.01 4.70L43.45 3.39L44.98 2.24L46.60 1.33L48.28 0.75L50.00 0.55Z" fill="var(--bk)"/><g transform="translate(18 18) scale(1.333)"><path d="M31.6 15.6C29.2 12.6 26.4 11.3 23.6 11.3 18.2 11.3 14.7 14.1 14.7 17.9 14.7 22 19 23.4 24 24.7 29.3 26.1 33.4 27.7 33.4 31.8 33.4 35.7 29.8 38 24.4 38 21.4 38 18.6 37.1 16.4 35.3" fill="none" stroke="var(--bs)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M34.97 19.82L28.18 17.57L34.27 12.70ZM12.22 31.88L19.33 32.66L14.39 38.70Z" fill="var(--bs)" stroke="var(--bs)" stroke-width="1.4" stroke-linejoin="round"/></g></svg></div>
     <div id="root"></div>
+    <script>
+      // si la app no llega a abrirse, al menos se puede reintentar
+      setTimeout(function () { var b = document.getElementById('boot'); if (b) b.insertAdjacentHTML('beforeend', '<p>Está tardando más de lo normal.<button onclick="location.reload()">Reintentar</button></p>') }, 12000);
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

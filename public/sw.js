@@ -1,5 +1,5 @@
 // Service Worker de AppHub para funcionamiento offline y actualizaciones automáticas (OTA)
-const CACHE_NAME = 'apphub-cache-v57'
+const CACHE_NAME = 'apphub-cache-v58'
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -11,7 +11,11 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS).catch(() => {})
+      // con la página van sus archivos, para que la copia guardada abra entera
+      return cache.addAll(PRECACHE_ASSETS)
+        .then(() => cache.match('/')).then((r) => r.text())
+        .then((html) => cache.addAll([...new Set(html.match(/\/assets\/[^"']+/g))]))
+        .catch(() => {})
     })
   )
   self.skipWaiting()
@@ -45,26 +49,40 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  event.respondWith(
-    fetch(req)
-      .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const resClone = networkResponse.clone()
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(req, resClone).catch(() => {})
-          })
-        }
-        return networkResponse
-      })
-      .catch(() => {
-        return caches.match(req).then((cachedResponse) => {
-          if (cachedResponse) return cachedResponse
-          if (req.mode === 'navigate') {
-            return caches.match('/')
-          }
+  // Lo que nunca cambia (archivos con huella y tipografía) sale de la copia guardada: abre sin esperar a la red
+  if ((url.origin === location.origin && url.pathname.startsWith('/assets/')) || /^fonts\.g/.test(url.hostname)) {
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.status === 200) { const copy = res.clone(); event.waitUntil(caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {})) }
+      return res
+    })))
+    return
+  }
+
+  const net = fetch(req)
+    .then((networkResponse) => {
+      if (networkResponse && networkResponse.status === 200) {
+        const resClone = networkResponse.clone()
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put(req, resClone).catch(() => {})
         })
+      }
+      return networkResponse
+    })
+    .catch(() => {
+      return caches.match(req).then((cachedResponse) => {
+        if (cachedResponse) return cachedResponse
+        if (req.mode === 'navigate') {
+          return caches.match('/')
+        }
       })
-  )
+    })
+  // Al abrir la app, si la red tarda se usa la página guardada en vez de dejar la pantalla en blanco
+  if (req.mode === 'navigate') {
+    event.waitUntil(net)
+    event.respondWith(Promise.race([net, new Promise((ok) => setTimeout(() => caches.match('/').then((hit) => hit && ok(hit)), 700))]))
+    return
+  }
+  event.respondWith(net)
 })
 
 // Avisos que llegan con la app cerrada

@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { createBrowserRouter, createHashRouter, RouterProvider, Navigate, useRouteError } from 'react-router-dom'
 import UpdateNotification from './components/UpdateNotification'
 import { lazyWithRetry, isChunkLoadError } from './utils/lazyWithRetry'
@@ -39,6 +39,13 @@ const router = createRouter([
 ])
 
 export default function App() {
+  // la app ya está pintada: fuera la pantalla de carga de index.html
+  useEffect(() => {
+    const b = document.getElementById('boot')
+    if (!b) return
+    requestAnimationFrame(() => requestAnimationFrame(() => b.classList.add('out')))
+    setTimeout(() => b.remove(), 400)
+  }, [])
   return (
     <>
       <RouterProvider router={router} />
