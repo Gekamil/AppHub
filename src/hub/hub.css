@@ -1754,3 +1754,23 @@ html .host .next.free small{color:var(--onv)}
 .qz-end{text-align:center;padding:24px 0 8px}.qz-end h2{font-size:30px;font-weight:600;margin:8px 0}.qz-end p{color:var(--onv);font-size:15px}
 .qz-rev>div{padding:14px 4px;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.5}.qz-rev>div:last-child{border:none}.qz-rev b{font-weight:600}.qz-rev p{margin:4px 0 0}.qz-rev small{display:block;margin-top:2px;color:var(--onv);font-size:13px}
 @container (min-width:900px){.ov.quiz .panel{width:680px;height:680px}.qz-top{padding:14px 18px}}
+/* chat al lado del PDF y marcas */
+.dv-p{position:relative}
+.mk{position:absolute;padding:0;border:none;border-radius:2px;mix-blend-mode:multiply;cursor:pointer;--m:#ffe566;background:var(--m);animation:mkin .5s var(--out) both;transform-origin:left}
+.mk.verde,.mk-d.verde{--m:#b4efb0}.mk.azul,.mk-d.azul{--m:#b3dcff}.mk.rosa,.mk-d.rosa{--m:#ffc4dd}
+.mk.hot{animation:mkhot 1.1s ease-in-out 2}
+@keyframes mkin{from{transform:scaleX(0)}}@keyframes mkhot{50%{filter:saturate(1.6) brightness(.86)}}
+@media (prefers-reduced-motion:reduce){.mk,.mk.hot{animation:none}}
+.mk-d{--m:#ffe566;flex:none;width:12px;height:12px;border-radius:3px;background:var(--m);align-self:center}
+.dv-mh{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 2px;font-size:12.5px;color:var(--onv)}.dv-mh b{font-weight:600}
+.dv-side .dv-mh button,.pop .dv-pop .dv-mh button{width:auto;min-height:30px;padding:4px 8px;font-size:12.5px;color:var(--onv)}
+.hsrc.mks{flex-direction:column;gap:4px}.hsrc.mks button{width:100%;border-radius:10px;padding:7px 10px}.hsrc.mks span{flex:1;min-width:0}.hsrc.mks em{font-style:normal;color:var(--onv)}
+.dv-chat{min-height:0;display:flex;flex-direction:column;background:var(--s)}.dv-chat[hidden]{display:none}
+.docked .dv-acts{display:none}
+.dv-ch{flex:none;display:flex;align-items:center;position:relative;height:46px;padding:0 8px 0 18px;touch-action:none}.dv-ch b{flex:1;font-size:15px;font-weight:600}.dv-ch .icb{width:36px;height:36px;background:none}
+.dv-ch i{position:absolute;top:7px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--olv)}
+.dv-chat .hub-body{padding:4px 14px 10px}.dv-chat .msg.ai>svg{display:none}.dv-chat .msg{max-width:94%}.dv-chat .hcard{min-width:0}.dv-chat .hday{display:none}
+.dv-hi p{margin:2px 4px 12px;font-size:14.5px;line-height:1.5;color:var(--onv)}.dv-hi .sugg{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0}
+@container (max-width:899px){.docked .dv-m{flex-direction:column}.docked .dv-chat{height:var(--ch,50%);flex:none;border-radius:20px 20px 0 0;box-shadow:0 -8px 24px -14px rgba(0,0,0,.35);z-index:2}.docked .dv-b{min-height:0}}
+@container (min-width:900px){.ov.docv.docked .panel{width:min(1320px,96%)}.docked .dv-side:not([hidden]){display:none}.docked .dv-ix:not([hidden]){display:grid!important}.docked .dv-chat{width:380px;flex:none;border-left:1px solid var(--line)}.dv-ch{height:44px;cursor:default;touch-action:auto}.dv-ch i{display:none}}
+.dv-side .mk-d+span,.dv-pop .mk-d+span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}

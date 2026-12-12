@@ -109,7 +109,7 @@ export async function thumb(f, user) {
 }
 // Un PDF entero: {n, pages: texto de cada página con «# » en los títulos, scan: páginas sin texto que aún no se han leído}.
 // Con `scan` lee como fotos hasta ese número de páginas; lo leído se guarda página a página, así que si la IA se para se sigue luego.
-export async function readPdf(f, user, { signal, onWait, onStep, scan = 0 } = {}) {
+export async function readPdf(f, user, { signal, onWait, onStep, scan = 0, only } = {}) {
   let d = await side(f.id, 't')
   if (!d && (d = await cloudSide(f.id, user))) await setSide(f.id, 't', d)
   if (d && !d.scan.length) return d
@@ -123,7 +123,7 @@ export async function readPdf(f, user, { signal, onWait, onStep, scan = 0 } = {}
       d = { n: doc.numPages, pages: pagesOf(raw), scan: raw.flatMap((l, i) => (l.reduce((s, x) => s + x.s.length, 0) < 25 ? [i + 1] : [])) }
       await setSide(f.id, 't', d)
     }
-    const todo = d.scan.slice(0, scan)
+    const todo = only ? d.scan.filter((i) => i === only) : d.scan.slice(0, scan)
     try {
       for (const [k, i] of todo.entries()) {
         onStep?.(k + 1, todo.length)

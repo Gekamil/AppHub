@@ -46,6 +46,13 @@ const SPEC = [
   ['hacer_test', 'Crea un test o tarjetas con sus apuntes y PDF; la app lo enseña para contestarlo.', { area: 's', archivo: 's uno concreto', tema: 's', preguntas: 'n máx. 20', tipo: 's test, vf (verdadero o falso) o tarjetas' }],
 ]
 export const DEFS = SPEC.map(([name, description, p]) => ({ type: 'function', function: { name, description, parameters: schema(p) } }))
+// con un PDF abierto al lado del chat: solo lo que tiene sentido ahí, más moverse por él y marcarlo
+const ON_DOC = [
+  ['marcar', 'Subraya frases en el PDF abierto y lleva al usuario a la primera.', { frases: 's[]! copiadas letra a letra del documento, de 3 a 25 palabras cada una', color: 's amarillo, verde, azul o rosa' }],
+  ['ir_a', 'Lleva el PDF abierto a una página.', { pagina: 'n!' }],
+  ['quitar_marcas', 'Quita las marcas del PDF abierto.', { pagina: 'n solo las de esa página' }],
+]
+export const DOC_DEFS = [...ON_DOC.map(([name, description, p]) => ({ type: 'function', function: { name, description, parameters: schema(p) } })), ...DEFS.filter((d) => ['buscar', 'ver_dias', 'crear', 'editar', 'ver_areas', 'leer_apunte', 'escribir_apunte', 'preparar_examen', 'deshacer', 'consultar', 'hacer_test'].includes(d.function.name))]
 const MUT = new Set(['crear', 'editar', 'borrar', 'borrar_apunte', 'organizar', 'crear_area', 'editar_area', 'rol', 'calendario', 'escribir_apunte', 'poner_nota', 'preparar_examen', 'guardar_archivo'])
 export const changes = (name) => MUT.has(name)
 
@@ -306,7 +313,7 @@ export function makeTools(c) {
 }
 
 // qué está haciendo, para enseñarlo mientras trabaja
-export const doing = (name, a = {}) => ({ buscar: `Buscando «${a.texto || ''}»`, ver_dias: 'Mirando tu calendario', huecos: 'Buscando huecos libres', crear: 'Apuntándolo', editar: 'Haciendo los cambios', borrar: 'Preparando lo que hay que eliminar', organizar: 'Organizando tu día', ver_areas: 'Mirando tus asignaturas', leer_apunte: 'Leyendo tu apunte', escribir_apunte: 'Escribiendo el apunte', preparar_examen: 'Preparando el examen', guardar_archivo: 'Guardando los archivos', consultar: 'Buscando en tus apuntes', hacer_test: 'Preparando las preguntas', noticias: 'Leyendo las noticias' })[name] || 'Trabajando en ello'
+export const doing = (name, a = {}) => ({ buscar: `Buscando «${a.texto || ''}»`, ver_dias: 'Mirando tu calendario', huecos: 'Buscando huecos libres', crear: 'Apuntándolo', editar: 'Haciendo los cambios', borrar: 'Preparando lo que hay que eliminar', organizar: 'Organizando tu día', ver_areas: 'Mirando tus asignaturas', leer_apunte: 'Leyendo tu apunte', escribir_apunte: 'Escribiendo el apunte', preparar_examen: 'Preparando el examen', guardar_archivo: 'Guardando los archivos', consultar: 'Buscando en tus apuntes', marcar: 'Marcándolo en el PDF', ir_a: `Yendo a la página ${a.pagina || ''}`, quitar_marcas: 'Quitando las marcas', hacer_test: 'Preparando las preguntas', noticias: 'Leyendo las noticias' })[name] || 'Trabajando en ello'
 
 /* ---------- lo que Hub cuenta sin que se lo pidas (sin IA: llega siempre, también sin conexión) ---------- */
 const inDays = (c, k) => Math.round((FK(k) - FK(c.TK)) / 864e5)
@@ -342,9 +349,9 @@ export function brief(c) {
 
 const strip = (s) => String(s || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
 // ¿dice que ha hecho algo? Si en esta vuelta no se ha usado ninguna herramienta que cambie cosas, es mentira
-const DID = 'apuntad|cread|guardad|movid|cambiad|eliminad|borrad|añadid|anotad|programad|completad|colocad|actualizad|preparad|organizad|escrit|renombrad|marcad'
+const DID = 'subrayad|quitad|apuntad|cread|guardad|movid|cambiad|eliminad|borrad|añadid|anotad|programad|completad|colocad|actualizad|preparad|organizad|escrit|renombrad|marcad'
 export const claims = (t) => new RegExp(`\\b(he|te he|ya he|lo he|la he|los he|las he) (ya )?(${DID})o\\b|\\b(he|ya está|queda|quedan|está|están) (hecho|${DID.replaceAll('|', '[oa]s?|')}[oa]s?)\\b|^\\W*(listo\\b[^]*\\b(${DID})[oa]s?|hecho|apuntado|creado|guardado|anotado|eliminado|movido)\\b|(^|[.!:] |[-•*] )\\W*((un|una|el|la|los|las|tu|tus|nuevo|nueva) )?(eventos?|tareas?|citas?|repasos?|apuntes?|[áa]reas?|notas?|ex[áa]men(es)?|rutinas?|recordatorios?|clases?|rol(es)?|calendarios?) (nuev[oa]s? )?(${DID.replace('programad|', '')})[oa]s?\\b|\\[(hecho|pediste)`, 'im').test(t)
-const ACTS = new Set([...MUT, 'hacer_test', 'recordar', 'olvidar', 'rutina', 'ajustes', 'deshacer', 'abrir'])
+const ACTS = new Set([...MUT, 'marcar', 'quitar_marcas', 'hacer_test', 'recordar', 'olvidar', 'rutina', 'ajustes', 'deshacer', 'abrir'])
 // Una petición demasiado grande la rechazan todos los modelos: se recorta lo leído hace más rato y, si no basta, lo más largo
 export function fit(msgs, max) {
   const over = () => msgs.reduce((n, m) => n + (m.content || '').length, 0) - max
@@ -353,14 +360,14 @@ export function fit(msgs, max) {
   for (const m of msgs.filter((m) => m.role !== 'system').sort((a, b) => (b.content || '').length - (a.content || '').length)) { const o = over(); if (o <= 0) return; if (m.content) cut(m, Math.max(400, m.content.length - o - 20)) }
 }
 // bucle del agente. ask(cuerpo) → {content, tool_calls}; run(nombre, args) → texto para la IA
-export async function runAgent({ ask, run, messages, onStep = () => {}, signal, max = 8, acted = false, ground }) {
+export async function runAgent({ ask, run, messages, onStep = () => {}, signal, max = 8, acted = false, ground, tools = DEFS }) {
   const msgs = messages.map((m) => ({ ...m }))
   const send = async (b) => { fit(msgs, 16000); try { return await ask(b) } catch (e) { if (e.message !== 'grande') throw e; fit(msgs, 8000); return ask(b) } }
   let warned = false, looked = false, read = false
   // los modelos de reserva, tras leer mucho texto, a veces contestan a una pregunta anterior
   const now = String([...msgs].reverse().find((m) => m.role === 'user')?.content || '').slice(0, 300)
   for (let i = 0; i < max; i++) {
-    const r = await send({ messages: msgs, ...(i < max - 1 ? { tools: DEFS } : {}), max_tokens: 1800, temperature: 0.2 })
+    const r = await send({ messages: msgs, ...(i < max - 1 ? { tools } : {}), max_tokens: 1800, temperature: 0.2 })
     if (signal?.aborted) throw new Error('stop')
     const calls = r.tool_calls || []
     if (!calls.length) {

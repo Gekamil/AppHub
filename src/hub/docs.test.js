@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange } from './docs.js'
+import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof } from './docs.js'
 
 const it = (str, h, y, hasEOL = true) => ({ str, transform: [h, 0, 0, h, 0, y], hasEOL })
 const page = (t, n, ...body) => linesOf([it('Biología 2º', 8, 800), it(t, 18, 760), ...body.map((b, i) => it(b, 11, 700 - i * 14)), it('Página ' + n, 8, 20)])
@@ -21,6 +21,17 @@ test('las citas inventadas se quitan y las buenas se quedan', () => {
   assert.equal(covers(c, '¿qué diferencia hay entre trust y holding?') > 0.6, true); assert.equal(covers(c, 'qué tengo mañana por la tarde') < 0.3, true)
 })
 test('detecta los nombres que no estaban en el original', () => assert.deepEqual(strange('# Siderurgia\n- **1709**: **Abram Darwin** usó coque y Henry Cort la locomotORA', 'Abraham Darby empleó coque; Henry Cort; la locomotora'), ['Darwin']))
+test('encuentra la frase que hay que marcar aunque esté partida en líneas', () => {
+  const I = ['La célula es la uni-', 'dad básica', ' ', 'de los seres vivos. Otra cosa.'].map((str) => ({ str }))
+  assert.deepEqual(quoteIn(I, '«La unidad basica de los seres vivos»').map((r) => [r.i, r.a > 0, r.b < 1]), [[0, true, false], [1, false, false], [3, false, true]])
+  assert.deepEqual([findQuote('El trust fusiona empresas enteras', 'trust fusiona empresas rivales'), findQuote('El trust', 'la mitosis divide')], [[3, 25], null])
+})
+test('encuentra la frase que respalda la respuesta y no se inventa ninguna', () => {
+  const P = ['# Vapor\nJames Watt patentó en 1769 el condensador separado,\nque redujo el consumo de carbón. El ferrocarril llegó después a toda Inglaterra.', 'El cártel pacta precios entre empresas independientes. El trust fusiona empresas enteras.']
+  assert.equal(proof(P, 'por qué fue importante Watt', 'Añadió un condensador separado a la máquina de vapor y redujo el consumo de carbón.').q, 'James Watt patentó en 1769 el condensador separado, que redujo el consumo de carbón.')
+  assert.equal(proof(P, 'qué es un trust', 'Un trust fusiona empresas enteras en una sola.').p, 2)
+  assert.equal(proof(P, 'gracias', '¡De nada! ¿Seguimos con otra cosa?'), null)
+})
 test('sabe de qué documento hablas', () => {
   const N = ['Tema 3 Revolución Industrial', 'Tema 13 La Guerra Fría', 'Guerra Civil escaneado']
   assert.deepEqual(['Resumen Tema 3', 'resumen del tema 13', 'resume la guerra civil', 'resumen del tema 5', 'Plan de estudio semanal', 'Lista de la compra'].map((t) => docIn(t, N)), [0, 1, 2, null, null, null])

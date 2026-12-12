@@ -49,7 +49,7 @@ test('avisa de lo que coincide, del examen sin plan y de lo atrasado; el resumen
   c.S.items = []; assert.match(brief(c).t, /nada pendiente/); assert.deepEqual(checkIns(c), [])
 })
 test('no deja decir que algo está hecho si no se ha hecho', async () => {
-  for (const s of ['Hecho: he apuntado la entrega', 'Listo: gimnasio creado el lunes', 'Te he creado el plan', 'He guardado los archivos', 'Ya está apuntado', 'Evento creado: “Repaso” el martes. Tarea creada: “Entregar”', 'Vale.\n- Tarea añadida para el jueves', 'Área creada', '[Hecho: x]', '[Pediste permiso: x. Respuesta: no]']) assert.ok(claims(s), s)
+  for (const s of ['Hecho: he quitado todas las marcas y te he llevado a la página 2', 'He subrayado la frase', 'Hecho: he apuntado la entrega', 'Listo: gimnasio creado el lunes', 'Te he creado el plan', 'He guardado los archivos', 'Ya está apuntado', 'Evento creado: “Repaso” el martes. Tarea creada: “Entregar”', 'Vale.\n- Tarea añadida para el jueves', 'Área creada', '[Hecho: x]', '[Pediste permiso: x. Respuesta: no]']) assert.ok(claims(s), s)
   for (const s of ['Mañana tienes dos cosas', '¿Quieres que lo apunte?', 'No hay nada apuntado el martes', 'El martes lo tienes libre', 'Tienes tres tareas apuntadas', 'Tareas programadas: leer y correr', 'Listo, aquí tienes tu semana']) assert.ok(!claims(s), s)
   const lie = { content: 'Hecho: he apuntado la entrega' }, call = { tool_calls: [{ id: '1', function: { name: 'crear', arguments: '{"elementos":[]}' } }] }
   let q = [lie, call, { content: 'Hecho.' }], n = 0

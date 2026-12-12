@@ -39,6 +39,20 @@ export function pagesOf(raw) {
     return out.map((l) => (l.head ? '# ' : '') + l.s).join('\n')
   })
 }
+// Dónde está una frase dentro de un texto, sin contar espacios, guiones, tildes ni signos: [desde, hasta] o null.
+// Si la IA no la copia entera tal cual, vale el trozo más largo del principio o del final (al menos el 60 %).
+export function findQuote(raw, q) {
+  const sq = (s) => { let t = '', at = []; for (let i = 0; i < s.length; i++) for (const c of s[i].normalize('NFKD').toLowerCase()) if (/[\p{L}\p{N}]/u.test(c)) { t += c; at.push(i) } return [t, at] }
+  const [T, at] = sq(raw), W = String(q).split(/\s+/).map((w) => sq(w)[0]).filter(Boolean), hit = (s) => { const i = s.length > 3 ? T.indexOf(s) : -1; return i < 0 ? null : [at[i], at[i + s.length - 1] + 1] }
+  for (let n = W.length; n >= Math.max(1, Math.ceil(W.length * 0.6)); n--) { const r = hit(W.slice(0, n).join('')) || hit(W.slice(-n).join('')); if (r) return r }
+  return null
+}
+// La frase en los trozos de una página de pdf.js: [{i: trozo, a, b: de qué parte a qué parte, de 0 a 1}]
+export function quoteIn(items, q) {
+  let s = ''
+  const from = items.map((it) => { const a = s.length; s += (it.str || '') + ' '; return a }), r = findQuote(s, q)
+  return r ? items.flatMap((it, i) => { const n = (it.str || '').length, a = Math.max(0, r[0] - from[i]), b = Math.min(n, r[1] - from[i]); return n && it.str.trim() && b > a ? [{ i, a: a / n, b: b / n }] : [] }) : []
+}
 // índice del documento: [{t, p}]; un título que sigue en la página siguiente cuenta una vez
 export function sections(pages) {
   const out = []
@@ -78,6 +92,12 @@ export function rank(C, q, k = 6) {
 }
 // cuánto de la pregunta sale en un fragmento, de 0 a 1 (0 si la pregunta es demasiado corta para saberlo)
 export const covers = (c, q) => { const Q = [...new Set(words(q))], w = new Set(words(c.n + ' ' + c.s + ' ' + c.t)); return Q.length < 2 ? 0 : Q.filter((x) => w.has(x)).length / Q.length }
+// la frase del documento que respalda una respuesta: {p, q}, o null si ninguna dice lo mismo
+export function proof(pages, q, t) {
+  const C = pages.flatMap((s, i) => String(s || '').split('\n').filter((l) => !l.startsWith('# ')).join(' ').split(/(?<=[.!?])\s+/).filter((x) => x.length > 25 && x.length < 400).map((x) => ({ p: i + 1, t: x, s: '', n: '' })))
+  const c = rank(C, q + ' ' + t, 5).find((c) => covers({ t: q + ' ' + t, s: '', n: '' }, c.t) >= 0.5)
+  return c ? { p: c.p, q: c.t } : null
+}
 // quita las citas a páginas que no se han consultado: la IA a veces se las inventa
 export const honest = (t, pages) => String(t).replace(/[ \t]*\(?[*_]*\([^()\n]*\bp(?:[áa]g(?:ina)?s?)?\.? ?(\d+)[^()\n]*\)[*_]*/gi, (m) => ([...m.matchAll(/\bp(?:[áa]g(?:ina)?s?)?\.? ?(\d+)/gi)].every((x) => pages.has(+x[1])) ? m : '')).replace(/\n\s*\n\s*$/, '').trim()
 // n grupos de fragmentos repartidos por todo el temario, para que el test no pregunte solo por el principio
