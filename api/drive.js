@@ -42,7 +42,7 @@ export function makeHandler(verify) {
       if (!ok || !q.code) return end('no')
       try {
         const g = await google({ grant_type: 'authorization_code', code: String(q.code), redirect_uri: BACK })
-        if (!g.refresh_token || !String(g.scope).split(' ').includes(SCOPE)) return end('no')
+        if (!g.refresh_token || !String(g.scope).split(' ').includes(SCOPE)) { console.error('[drive] sin permiso:', g.error || 'incompleto'); return end('no') }
         return end(seal({ k: 'key', u: st.u, r: g.refresh_token }))
       } catch (e) { console.error('[drive]', e.name); return end('no') }
     }
