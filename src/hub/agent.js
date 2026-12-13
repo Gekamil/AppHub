@@ -147,6 +147,7 @@ export function makeTools(c) {
       const no = (v) => NONE.test(norm(v || '').trim()), z = a.area && !no(a.area) ? area(a.area) || newArea(a.area) : null, ro = a.rol ? role(a.rol) : null, ca = a.calendario ? cal(a.calendario) : null
       if (a.rol && !ro) return { o: `No existe ese rol. Hay: ${c.S.roles.map((r) => r.n).join(', ')}. Usa la herramienta rol para crearlo.` }
       if (a.calendario && !ca) return { o: `No existe ese calendario. Hay: ${c.S.cals.map((q) => q.n).join(', ')}.` }
+      if (ca?.ty === 'sub') return { o: `"${ca.n}" es un calendario suscrito: solo muestra lo de su enlace y no se puede apuntar nada en él. Elige otro.` }
       const past = xs.find((x) => { const ex = x.exam && byId(x.exam), to = day || (a.mover_dias ? K(addD(FK(x.day), Math.round(a.mover_dias))) : null); return ex && to >= ex.day })
       if (past && !many) return { o: `No cambiado: "${past.t}" es un repaso y quedaría el día del examen (${byId(past.exam).day}) o después. Elige un día anterior.` }
       for (const x of xs) {

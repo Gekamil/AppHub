@@ -45,6 +45,18 @@ export function unflatten(f) {
   return out
 }
 
+// Lo de un calendario suscrito no se sube y se sustituye al descargar su enlace: lo que apuntes tú ahí se pasa a un calendario propio.
+// Lo del enlace lleva la marca ics; lo anterior a esa marca se reconoce por su id, que es la hora a la que se creó
+export function rescue(S) {
+  const subs = new Map(S.cals.filter((c) => c.ty === 'sub' && c.synced).map((c) => [String(c.id), c]))
+  const mine = S.items.filter((x) => { const c = subs.get(String(x.cal)); return c && !x._src?.ics && !x._src?.isExternalSync && (x.ty === 'task' || !!x.alarm || !!x.area || !!x.ico || +x.id > c.synced + 1e6) })
+  if (!mine.length) return 0
+  let to = S.cals.find((c) => c.ty === 'own')
+  if (!to) S.cals.push(to = { id: 'cal-default', n: 'Personal', h: 'blue', ty: 'own', url: '', code: '', edit: false, skip: [], synced: 0 })
+  for (const x of mine) x.cal = to.id
+  return mine.length
+}
+
 // anota la hora de lo que ha cambiado o desaparecido desde la última vez
 export function stamp(prev, next, meta, now = Date.now()) {
   const m = { ...meta }

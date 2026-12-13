@@ -1,7 +1,7 @@
 // node --test src/hub/
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flatten, unflatten, stamp, merge } from './merge.js'
+import { flatten, unflatten, stamp, merge, rescue } from './merge.js'
 
 const st = (tasks, prefs = {}) => flatten({ tasks, calendars: [{ id: 'c1' }, { id: 's', syncUrl: 'https://x/y.ics' }], roles: [{ id: 'R' }], prefs })
 const T = (id, title) => ({ id, title, calendarId: 'c1' })
@@ -42,4 +42,15 @@ test('editar un apunte sobre el mismo objeto cuenta como cambio y la nube no lo 
   note.b = 'nuevo'
   const next = flatten({ prefs })
   assert.equal(merge(next, stamp(before, next, m0, 200), cloud, m0).flat.get('n:a1/n1').b, 'nuevo')
+})
+
+test('lo apuntado a mano en un calendario suscrito pasa a uno propio; lo del enlace no se toca', () => {
+  const T = 1.79e12, sub = { id: 's', ty: 'sub', synced: T }, it = (id, o = {}) => ({ id, cal: 's', ty: 'ev', ...o })
+  const S = { cals: [sub, { id: 'p', ty: 'own' }], items: [it(T + 5e5), it(T + 9e6), it(T + 10, { alarm: '10 min' }), it(T + 9e6, { _src: { ics: true } }), it(T + 20, { ty: 'task' })] }
+  assert.equal(rescue(S), 3)
+  assert.deepEqual(S.items.map((x) => x.cal), ['s', 'p', 'p', 's', 'p'])
+  assert.equal(rescue(S), 0)
+  const solo = { cals: [sub], items: [it(T + 9e6)] }
+  rescue(solo); assert.equal(solo.cals.find((c) => c.id === solo.items[0].cal).ty, 'own')
+  assert.equal(rescue({ cals: [{ id: 's', ty: 'sub', synced: 0 }], items: [it(T)] }), 0)
 })

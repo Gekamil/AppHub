@@ -156,14 +156,16 @@ const canonTasks = (list) => JSON.stringify((list || []).filter((t) => t && t.id
 
 /* ---------- guardar y sincronizar ---------- */
 // `flat` es la foto de lo último guardado aquí y `meta` la hora de cada cambio: con eso se fusiona con la nube (ver merge.js)
-let flat = new Map(), meta = {}, who = null, timer = null, busy = false, version = 0, onRemote = null, onState = null, live = false, refused = 0, relisten = null, woke = 0
+let flat = new Map(), meta = {}, who = null, timer = null, busy = false, version = 0, onRemote = null, onState = null, live = false, refused = 0, relisten = null, woke = 0, unsent = false, sentAt = 0
 const metaKey = (user) => `hub_meta_${isGuestUser(user) ? 'guest' : user.uid}`
 const prefsOf = (S) => Object.fromEntries(PREF_KEYS.map((k) => [k, S[k]]))
 const flatOf = (S) => flatten({ tasks: S.items.map(toOld), calendars: S.cals.map(calToOld), roles: S.roles.map(roleToOld), prefs: prefsOf(S) })
 const parseMeta = (v) => { try { return (typeof v === 'string' ? JSON.parse(v) : v) || {} } catch (e) { return {} } }
 const saveMeta = () => { try { localStorage.setItem(metaKey(who), JSON.stringify(meta)) } catch (e) {} }
 function track(S, user) { who = user; flat = flatOf(S); meta = parseMeta(localStorage.getItem(metaKey(user))) }
-export function resetSync() { clearTimeout(timer); timer = null; live = false; version++ }
+// ¿queda algo de aquí sin subir? y hora de la última vez que la nube confirmó que está todo
+export const syncInfo = () => ({ unsent, at: sentAt })
+export function resetSync() { unsent = false; sentAt = 0; clearTimeout(timer); timer = null; live = false; version++ }
 
 function saveLocal(S, user) {
   saveUserTasks(S.items.map(toOld), user)
@@ -178,6 +180,7 @@ export function persist(S, user) {
   version++
   saveLocal(S, user)
   if (isGuestUser(user)) return
+  unsent = true
   S.cals.filter((c) => c.ty !== 'sub' && c.code).forEach((c) => { clearTimeout(sharedT[c.code]); sharedT[c.code] = setTimeout(() => publishShared(S, c), 900) })
   schedule()
 }
@@ -204,10 +207,10 @@ async function push() {
       if (!r.toRemote) return null
       const o = unflatten(r.flat)
       return { tasks: o.tasks, calendars: o.calendars, roles: o.roles, categories: o.roles, hubPrefs: o.prefs, meta: JSON.stringify(r.meta) }
-    }), 30000)
+    }), 20000)
     busy = false
     refused = 0
-    if (v === version) receive(r.flat, r.meta, false)
+    if (v === version) { unsent = false; sentAt = Date.now(); receive(r.flat, r.meta, false) }
     else schedule()
     relisten?.()
     onState?.('ok')
@@ -215,7 +218,7 @@ async function push() {
     busy = false
     if (e?.code === 'permission-denied') { refuse(); return schedule(10000) }
     if (e?.code === 'invalid-argument') return onState?.('full')
-    schedule(30000)
+    schedule(e?.message === 'timeout' ? 1000 : 30000)
   }
 }
 function receive(rf, rm, echo = true) {
@@ -230,6 +233,7 @@ function receive(rf, rm, echo = true) {
 export function resync() {
   if (!live || Date.now() - woke < 10000) return
   woke = Date.now()
+  busy = false // lo que se quedara a medias al suspender no se espera: se envía otra vez (la fusión evita duplicados)
   reconnectCloud().then(() => { relisten?.(); schedule(0) })
 }
 // foto de todo por piezas y vuelta atrás de unos cambios concretos: lo que se haya tocado después no se deshace
