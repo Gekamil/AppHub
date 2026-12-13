@@ -109,6 +109,19 @@ export function proof(pages, q, t) {
 }
 // quita las citas a páginas que no se han consultado: la IA a veces se las inventa
 export const honest = (t, pages) => String(t).replace(/[ \t]*\(?[*_]*\([^()\n]*\bp(?:[áa]g(?:ina)?s?)?\.? ?(\d+)[^()\n]*\)[*_]*/gi, (m) => ([...m.matchAll(/\bp(?:[áa]g(?:ina)?s?)?\.? ?(\d+)/gi)].every((x) => pages.has(+x[1])) ? m : '')).replace(/\n\s*\n\s*$/, '').trim()
+// Las páginas que se piden: [desde, hasta], o null. Si la IA se olvida de pasarlas, se sacan de la frase.
+export function pageRange(a = {}, q = '') {
+  let x = Math.round(+a.desde_pagina) || 0, y = Math.round(+a.hasta_pagina) || 0
+  if (x < 1 && y < 1) {
+    const s = norm(q), to = '(?:-|–|a|al|hasta' + (/\bentre\b/.test(s) ? '|y' : '') + ')\\s*(?:la\\s+)?(?:p(?:ag(?:ina)?)?s?\\b\\.?\\s*)?', pg = 'p(?:ag(?:ina)?)?s?\\b\\.?\\s*'
+    const m = s.match(new RegExp(`\\b${pg}(?:de\\s+|desde\\s+)?(?:la\\s+)?(\\d+)\\s*${to}(\\d+)`)) || (/\bpag/.test(s) && s.match(/\b(?:de|desde|entre)\s+(?:las?\s+)?(\d+)\s*(?:a|al|hasta|y)\s+(?:la\s+)?(\d+)\b(?!\s*(?:pregunt|tarjet))/))
+    if (!m) return null
+    x = +m[1]; y = +m[2]
+  }
+  x = Math.max(1, x); y = y < 1 ? Infinity : y
+  return x > y ? [y, x] : [x, y]
+}
+export const rangeName = ([a, b]) => (a === b ? `p. ${a}` : b === Infinity ? `desde la p. ${a}` : `p. ${a} a ${b}`)
 // n grupos de fragmentos repartidos por todo el temario, para que el test no pregunte solo por el principio
 export function spread(C, n, max = 5000) {
   const groups = Array.from({ length: n }, () => [])
@@ -143,8 +156,9 @@ export function readQuiz(text, kind, frags, avoid = [], rnd = Math.random) {
   try { j = JSON.parse(String(text).replace(/<think>[\s\S]*?(<\/think>|$)/g, '').match(/[[{][\s\S]*[\]}]/)[0]) } catch { return [] }
   const list = Array.isArray(j) ? j : Object.values(j).find(Array.isArray) || [], had = new Set(avoid.map(norm)), out = []
   for (const z of list) {
-    const q = String(z?.q || '').trim(), x = String(z?.x || '').trim()
-    if (!q || had.has(norm(q))) continue
+    const q = String(z?.q || '').trim(), x = String(z?.x || '').replace(/,? (?:según|en) (?:el )?fragmento(?: \d+)?(?! de\b)/gi, '').replace(/\b(el) fragmento(?: \d+)?(?! de\b)/gi, '$1 texto').trim()
+    // quien contesta no ve los fragmentos
+    if (!q || had.has(norm(q)) || /\bfragmentos? \d|\bsegun el fragmento|\b(cual|que) fragmento (se|dic|indic|mencion)/.test(norm(q))) continue
     const k = words(z.k || ''), has = (c) => { const w = new Set(words(c.t)); return k.length > 1 && k.filter((y) => w.has(y)).length / k.length >= 0.75 }, f = [frags[z.f - 1], ...frags].find((c) => c && has(c))
     if (!f) continue
     const base = { q: q.slice(0, 400), x: x.slice(0, 400), s: [...(f.ref || []), f.p, f.n] }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof, joinRects } from './docs.js'
+import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof, joinRects, pageRange, rangeName } from './docs.js'
 
 const it = (str, h, y, hasEOL = true) => ({ str, transform: [h, 0, 0, h, 0, y], hasEOL })
 const page = (t, n, ...body) => linesOf([it('Biología 2º', 8, 800), it(t, 18, 760), ...body.map((b, i) => it(b, 11, 700 - i * 14)), it('Página ' + n, 8, 20)])
@@ -48,7 +48,15 @@ test('un texto largo se trocea sin perder nada y el test lo recorre entero', () 
 test('del test solo pasan las preguntas bien hechas y que están en los apuntes', () => {
   const F = [{ n: 'Tema 5', ref: ['a', 'n'], p: 3, s: '', t: 'La meiosis produce cuatro células haploides a partir de una diploide.' }], k = 'produce cuatro células haploides'
   const ok = { q: '¿Cuántas células produce la meiosis?', o: ['Cuatro', 'Dos', 'Una', 'Ocho'], c: 0, x: 'Son cuatro.', f: 1, k }
-  const r = readQuiz('```json\n' + JSON.stringify({ p: [ok, ok, { ...ok, q: 'b', c: 7 }, { ...ok, q: 'c', o: ['Dos', 'dos', 'a', 'b'] }, { ...ok, q: 'd', k: 'los volcanes expulsan lava ardiente' }, { ...ok, q: 'e', o: ['x'] }] }) + '\n```', 'test', F)
+  const r = readQuiz('```json\n' + JSON.stringify({ p: [ok, ok, { ...ok, q: 'b', c: 7 }, { ...ok, q: 'c', o: ['Dos', 'dos', 'a', 'b'] }, { ...ok, q: 'd', k: 'los volcanes expulsan lava ardiente' }, { ...ok, q: 'e', o: ['x'] }, { ...ok, q: '¿Cuántas células hay según el fragmento 1?' }] }) + '\n```', 'test', F)
+  const why = (x) => readQuiz(JSON.stringify({ p: [{ ...ok, x }] }), 'test', F)[0].x
+  assert.deepEqual(['El fragmento detalla que son cuatro.', 'Duración en fragmento 2', 'Son cuatro, según el fragmento 1.', 'El fragmento de Okazaki es corto.'].map(why), ['El texto detalla que son cuatro.', 'Duración', 'Son cuatro.', 'El fragmento de Okazaki es corto.'])
   assert.equal(r.length, 1); assert.equal(r[0].o[r[0].c], 'Cuatro'); assert.deepEqual(r[0].s, ['a', 'n', 3, 'Tema 5'])
   assert.equal(readQuiz('{"p":[{"q":"Meiosis","r":"División en cuatro","f":9,"k":"' + k + '"}]}', 'tarjetas', F)[0].r, 'División en cuatro'); assert.deepEqual(readQuiz('no sé', 'vf', F), [])
+})
+test('entiende qué páginas se piden', () => {
+  for (const q of ['hazme un test de la página 120 a la página 180', 'test de las páginas 120-180', 'preguntas de la pág. 120 hasta la 180', 'un test de la 120 a la 180 páginas', 'hazme 10 preguntas de págs 120 a 180', 'desde la 120 hasta la 180, páginas del pdf', 'test entre las páginas 120 y 180']) assert.deepEqual(pageRange({}, q), [120, 180], q)
+  for (const q of ['hazme un test de 10 a 20 preguntas', 'un test del tema 3', 'resume esta página', 'haz de 10 a 20 preguntas de esta página', 'estudiar de 10 a 12', 'mira las páginas 3 y 8']) assert.equal(pageRange({}, q), null, q)
+  assert.deepEqual(pageRange({ desde_pagina: 9, hasta_pagina: 4 }, 'páginas 1 a 2'), [4, 9]); assert.deepEqual(pageRange({ desde_pagina: 300 }), [300, Infinity]); assert.deepEqual(pageRange({ hasta_pagina: 12 }), [1, 12])
+  assert.equal(rangeName([3, 3]), 'p. 3')
 })

@@ -121,11 +121,12 @@ export async function thumb(f, user) {
 }
 // Un PDF entero: {n, pages: texto de cada página con «# » en los títulos, scan: páginas sin texto que aún no se han leído}.
 // Con `scan` lee como fotos hasta ese número de páginas; lo leído se guarda página a página, así que si la IA se para se sigue luego.
-export async function readPdf(f, user, { signal, onWait, onStep, scan = 0, only } = {}) {
+export async function readPdf(f, user, { signal, onWait, onStep, scan = 0, only, range } = {}) {
   let d = await side(f.id, 't')
   if (!d && (d = await cloudSide(f.id, user))) await setSide(f.id, 't', d)
   if (d && !d.scan.length) return d
-  if (d && !scan) return d
+  const left = () => (range ? d.scan.filter((i) => i >= range[0] && i <= range[1]) : d.scan)
+  if (d && (!scan || !left().length)) return d
   const u = await fileURL(f, user); if (!u) return d || null
   const doc = await openPdf(u)
   try {
@@ -135,7 +136,7 @@ export async function readPdf(f, user, { signal, onWait, onStep, scan = 0, only 
       d = { n: doc.numPages, pages: pagesOf(raw), scan: raw.flatMap((l, i) => (l.reduce((s, x) => s + x.s.length, 0) < 25 ? [i + 1] : [])) }
       await setSide(f.id, 't', d)
     }
-    const todo = only ? d.scan.filter((i) => i === only) : d.scan.slice(0, scan)
+    const todo = only ? d.scan.filter((i) => i === only) : left().slice(0, scan)
     try {
       for (const [k, i] of todo.entries()) {
         onStep?.(k + 1, todo.length)
@@ -155,14 +156,16 @@ async function photo(url) {
   return jpg()
 }
 // Texto entero de un archivo: {t, part, pages}; t vacío si no se puede leer, y part dice hasta dónde se ha leído si es muy largo.
+// Con `range` ([desde, hasta]) solo trae esas páginas de un PDF, sin cambiar su número; n es cuántas tiene.
 // Las fotos se leen una sola vez y su descripción se guarda en la ficha (f.x): la imagen solo la entiende uno de los modelos.
-export async function textFor(f, user, signal, onWait, { scan = 8, onStep } = {}) {
+export async function textFor(f, user, signal, onWait, { scan = 8, onStep, range } = {}) {
   if (read.has(f.id)) return read.get(f.id)
   let p = { t: '', part: '' }
   try {
     if (isPdf(f)) {
-      const d = await readPdf(f, user, { signal, onWait, onStep, scan }); if (!d) return p
-      return { t: d.pages.join('\n\n').trim(), pages: d.pages, part: d.scan.length ? `todo menos ${d.scan.length} de sus ${d.n} páginas, que están escaneadas y aún no se han leído` : '' }
+      let d = await readPdf(f, user, { signal, onWait, onStep, scan, range }); if (!d) return p
+      if (range) { const has = (i) => i >= range[0] && i <= range[1]; d = { ...d, pages: d.pages.map((t, i) => (has(i + 1) ? t : '')), scan: d.scan.filter(has) } }
+      return { t: d.pages.filter(Boolean).join('\n\n').trim(), pages: d.pages, n: d.n, part: d.scan.length ? `todo menos ${d.scan.length} de sus ${d.n} páginas, que están escaneadas y aún no se han leído` : '' }
     }
     const u = await fileURL(f, user)
     if (/^image\/(?!svg)/.test(f.t) && (f.x || u)) { f.x = f.x || await see(await photo(u), signal, onWait); p.t = f.x }
