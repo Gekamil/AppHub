@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Problema de seguridad
-    url: https://github.com/Gekamil/StudentHub/blob/main/SECURITY.md
-    about: Lee antes cómo avisar sin publicar los detalles
+    url: https://github.com/Gekamil/StudentHub/security/advisories/new
+    about: Avísanos en privado, sin publicar los detalles

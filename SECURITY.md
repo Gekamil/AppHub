@@ -8,8 +8,8 @@ Solo se corrige la última versión: la de la [web](https://studenthub-design.ve
 
 No publiques los detalles en una incidencia, porque cualquiera podría leerlos y aprovecharlos.
 
-1. Abre una [incidencia](https://github.com/Gekamil/StudentHub/issues/new/choose) que diga solo que has encontrado un problema de seguridad.
-2. Te diremos por dónde enviar los detalles en privado.
-3. Cuéntanos entonces cómo se reproduce y a qué datos afecta.
+1. Abre un [aviso privado](https://github.com/Gekamil/StudentHub/security/advisories/new). Solo lo vemos tú y quien mantiene el proyecto.
+2. Cuenta cómo se reproduce y a qué datos afecta.
+3. Te responderemos en ese mismo aviso.
 
 Pruébalo siempre con tu propia cuenta y tus propios datos, y danos tiempo para arreglarlo antes de hacerlo público.
