@@ -1,6 +1,6 @@
 // Lo que el chat pide fuera de la app: la IA, la voz y leer los archivos adjuntos.
 import { RENDER_BACKEND_URL } from '../services/baileysBridge'
-import { fileURL, side, setSide, cloudSide } from './files'
+import { fileURL, heavy, side, setSide, cloudSide } from './files'
 import { linesOf, pagesOf, sections, strange } from './docs'
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
@@ -106,9 +106,10 @@ export async function drawPage(doc, i, px, long) {
 }
 // Miniatura: la foto tal cual, o la primera página de un PDF. null si el archivo no tiene
 export async function thumb(f, user) {
-  if (/^image/.test(f.t)) return fileURL(f, user)
+  if (/^image/.test(f.t)) return (await heavy(f.id)) ? null : fileURL(f, user)
   if (!isPdf(f)) return null
   const old = await side(f.id, 'm'); if (old) return old
+  if (await heavy(f.id)) return null
   const u = await fileURL(f, user); if (!u) return null
   const doc = await openPdf(u)
   try { const [, jpg] = await drawPage(doc, 1, 480), v = jpg(); await setSide(f.id, 'm', v); return v } finally { doc.destroy?.() }

@@ -626,4 +626,11 @@ export const watchCloudDoc = (id, onData, onError) => onSnapshot(doc(db, 'shared
 export const watchCloudAccount = (user, onData, onError) => watchCloudDoc(getAccountDocId(user.email), (d) => unpack(d).then(onData).catch((e) => { console.warn('No se pudo leer la nube:', e); onError?.(e) }), onError)
 // Tras suspender el móvil o el ordenador la conexión puede quedarse muerta sin avisar: se corta y se abre otra
 export const reconnectCloud = () => disableNetwork(db).finally(() => enableNetwork(db)).catch(() => {})
+export const authReady = () => auth.authStateReady()
+// el permiso para usar el Drive de esta persona, cifrado por el servidor. Sin `v` lo lee; con null lo olvida
+export async function driveKey(user, v) {
+  const ref = doc(filesOf(user), 'drive')
+  if (v === undefined) return (await getDoc(ref)).data()?.k
+  return v ? setDoc(ref, { k: v }) : deleteDoc(ref)
+}
 export const idToken = () => auth.currentUser?.getIdToken() ?? Promise.resolve('')

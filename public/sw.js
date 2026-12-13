@@ -1,5 +1,5 @@
 // Service Worker de AppHub para funcionamiento offline y actualizaciones automáticas (OTA)
-const CACHE_NAME = 'apphub-cache-v68'
+const CACHE_NAME = 'apphub-cache-v69'
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -50,7 +50,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   // La conexión con la nube va directa: interceptarla puede retrasar o cortar los cambios de otros dispositivos
-  if (/^(firestore|identitytoolkit|securetoken)\.googleapis\.com$/.test(url.hostname)) return
+  // y lo que se abre de Google Drive ya se guarda aparte: aquí ocuparía el doble
+  if (/^(firestore|identitytoolkit|securetoken|www)\.googleapis\.com$/.test(url.hostname)) return
 
   // Lo que nunca cambia (archivos con huella y tipografía) sale de la copia guardada: abre sin esperar a la red
   if ((url.origin === location.origin && url.pathname.startsWith('/assets/')) || /^fonts\.g/.test(url.hostname)) {
