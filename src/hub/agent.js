@@ -5,26 +5,26 @@ import { findArea, names } from './areas.js'
 
 const TYPE = { s: 'string', n: 'number', b: 'boolean' }
 // "s! texto" = cadena obligatoria; "s[] texto" = lista de cadenas; un objeto = lista de objetos
-const schema = (o) => {
+const schema = (o, loose) => {
   const properties = {}, required = []
   for (const [k, v] of Object.entries(o)) {
-    if (typeof v === 'object') { properties[k] = { type: 'array', items: schema(v) }; required.push(k); continue }
+    if (typeof v === 'object') { properties[k] = { type: 'array', items: schema(v, true) }; required.push(k); continue }
     const [, t, arr, req, d] = v.match(/^(\w)(\[\])?(!)?\s*(.*)$/)
-    properties[k] = { ...(arr ? { type: 'array', items: { type: TYPE[t] } } : { type: TYPE[t] }), ...(d ? { description: d } : {}) }
+    properties[k] = { ...(arr ? { type: 'array', items: { type: TYPE[t] } } : { type: loose && !req ? [...(t === 'n' ? ['number', 'string'] : [TYPE[t]]), 'null'] : TYPE[t] }), ...(d ? { description: d } : {}) }
     if (req) required.push(k)
   }
   return { type: 'object', properties, required }
 }
-const ITEM = { titulo: 's!', tipo: 's tarea o evento', dia: 's! AAAA-MM-DD', hora: 's HH:MM; ponla siempre que se sepa, también en entregas', lugar: 's aula o sitio', duracion_min: 'n', rol: 's', area: 's! asignatura o proyecto de ESTE elemento (si no existe se crea), o ninguna si es personal', enlace: 's', nota: 's', importante: 'b', aviso: 's No, 5 min, 10 min, 30 min o 1 h', repetir: 's dia, semana, mes o ano', dias_semana: 'n[] 0 domingo a 6 sábado', hasta: 's AAAA-MM-DD, fin de la repetición' }
+const ITEM = { titulo: 's!', tipo: 's tarea o evento', dia: 's! AAAA-MM-DD', hora: 's HH:MM; ponla siempre que se sepa, también en entregas', lugar: 's aula o sitio, solo si lo dice', duracion_min: 'n', rol: 's', area: 's! asignatura o proyecto de ESTE elemento (si no existe se crea), o ninguna si es personal', enlace: 's', nota: 's', importante: 'b', aviso: 's No, 5 min, 10 min, 30 min o 1 h', repetir: 's dia, semana, mes o ano', dias_semana: 'n[] 0 domingo a 6 sábado', hasta: 's AAAA-MM-DD, fin de la repetición' }
 const SPEC = [
   ['buscar', 'Busca en calendario, apuntes, notas y áreas. Devuelve ids.', { texto: 's!' }],
   ['ver_dias', 'Tareas y eventos entre dos días (máx. 31), con sus ids.', { desde: 's! AAAA-MM-DD', hasta: 's' }],
-  ['huecos', 'Ratos libres de 8 a 22 h entre dos días (máx. 14).', { desde: 's!', hasta: 's' }],
+  ['huecos', 'Ratos libres de 9 a 22 h entre dos días (máx. 14).', { desde: 's!', hasta: 's' }],
   ['crear', 'Crea tareas o eventos.', { elementos: ITEM }],
   ['editar', 'Cambia elementos: mover, renombrar, completar… Solo lo que se indique.', { ids: 's[]!', titulo: 's', dia: 's AAAA-MM-DD', mover_dias: 'n desplaza cada uno', hora: 's HH:MM', quitar_hora: 'b', duracion_min: 'n', hecho: 'b', importante: 'b', lugar: 's', nota: 's', enlace: 's', aviso: 's', area: 's otra área, o ninguna', rol: 's', calendario: 's', tipo: 's tarea o evento', en_curso: 'b', repetir: 's dia, semana, mes, ano o no', dias_semana: 'n[]', hasta: 's', toda_la_serie: 'b si se repite, cambiar también los siguientes' }],
   ['borrar_apunte', 'Elimina un apunte. Se pide permiso solo.', { id: 's!' }],
   ['borrar', 'Elimina tareas o eventos. Se pide permiso solo.', { ids: 's[]!', toda_la_serie: 'b' }],
-  ['organizar', 'Coloca las tareas sin hora de hoy en los huecos libres.', {}],
+  ['organizar', 'Reparte con descansos las tareas sin hora de un día en sus huecos.', { dia: 's AAAA-MM-DD, hoy si falta' }],
   ['ver_areas', 'Asignaturas con sus apuntes, evaluaciones, media y exámenes.', { area: 's solo una' }],
   ['crear_area', 'Crea una asignatura o proyecto.', { nombre: 's!' }],
   ['editar_area', 'Cambia o elimina un área (sus tareas y eventos se conservan).', { area: 's!', nombre: 's', palabras_clave: 's separadas por comas', rol: 's', eliminar: 'b' }],
@@ -60,14 +60,14 @@ export const changes = (name) => MUT.has(name)
 export const RULES = { borrar: 'Eliminar eventos, tareas y apuntes', areas: 'Eliminar áreas enteras, roles y calendarios', muchos: 'Crear o cambiar más de 10 cosas de golpe', reescribir: 'Reescribir apuntes que ya tenías', compartido: 'Cambiar calendarios compartidos' }
 
 const dayOf = (v) => (/^\d{4}-\d\d-\d\d$/.test(v || '') && K(FK(v)) === v ? v : null)
-const hourOf = (v) => { const m = String(v ?? '').match(/^(\d{1,2})[:.h]?(\d{2})?$/); return m && +m[1] < 24 && +(m[2] || 0) < 60 ? +m[1] + +(m[2] || 0) / 60 : null }
+const hourOf = (v) => { const m = String(v ?? '').trim().match(/^(\d{1,2})(?:[:.h](\d{2}))?(?::00)?\s*h?(?:\s*(?:-|a)\s*\d.*)?$/i); return m && +m[1] < 24 && +(m[2] || 0) < 60 ? +m[1] + +(m[2] || 0) / 60 : null }
 const ALARM = { 5: '5 min', 10: '10 min', 30: '30 min', 1: '1 h', 60: '1 h' }
 const alarmOf = (v) => (/^no/i.test(v || '') ? 'No' : ALARM[parseInt(v, 10)])
 const WDS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 const REP = { dia: 'd', diario: 'd', semana: 'w', semanal: 'w', mes: 'm', mensual: 'm', ano: 'y', año: 'y' }
 const STOP = new Set('de del la las el los un una unos unas en al con por para mi mis tu que y o a se lo es'.split(' '))
 const HUE = { rojo: 'red', naranja: 'orange', amarillo: 'yellow', verde: 'green', turquesa: 'teal', azul: 'blue', morado: 'purple', violeta: 'purple', rosa: 'pink' }
-const list = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v])
+const list = (v) => (typeof v === 'string' && /^\s*\[?\s*\{\s*"/.test(v) ? list(JSON.parse(v)) : Array.isArray(v) ? v : v == null || v === '' ? [] : [v])
 const some = (xs, f = (x) => x.t) => xs.slice(0, 3).map(f).join(', ') + (xs.length > 3 ? ` y ${xs.length - 3} más` : '')
 // markdown de la IA al formato de los apuntes
 export const toNote = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t:|-]*-{2,}[ \t:|-]*(\n|$)/gm, '').replace(/^[ \t]*\|(.+)\|[ \t]*$/gm, (_, r) => '- ' + r.split('|').map((x) => x.trim()).filter(Boolean).join(', ')).replace(/^#{1,6}\s+/gm, '# ').replace(/^(\s*)[-*]\s+/gm, '• ').replace(/__(.+?)__/g, '**$1**').trim()
@@ -90,6 +90,8 @@ export function makeTools(c) {
   const newArea = (v) => { const n = String(v).trim().slice(0, 60), z = { id: 'a' + c.uid(), n: n[0].toUpperCase() + n.slice(1), r: c.guessRole(n, true), kw: '' }; c.S.areas = [...(c.S.areas || []), z]; return z }
   // el área de algo nuevo: si el título nombra una que ya existe manda esa; si la que piden no existe, se crea
   const areaFor = (v, t) => { const n = norm(v || '').trim(), z = area(v), own = (c.S.areas || []).filter((a) => names(a, norm(t), norm)); if (z && (!own.length || own.includes(z))) return z; if (own.length === 1) return own[0]; return z || (n && !NONE.test(n) && !c.S.roles.some((r) => norm(r.n) === n) ? newArea(v) : null) }
+  // al crear cosas la IA se inventa áreas (Ocio, Salud…): una nueva solo vale si el usuario la ha nombrado («mates» vale para Matemáticas)
+  const named = (v) => { const q = c.asked?.()?.t, w = norm(v || '').split(/[^a-z0-9ñ]+/).find((z) => z.length > 2); if (/^(estudi|repas|clase|exam|tarea|evento|deber|entreg|reunion|cita)/.test(w || '')) return false; return !q || !w || norm(q).split(/[^a-z0-9ñ]+/).some((z) => z.length > 2 && z.slice(0, 4) === w.slice(0, Math.min(4, z.length))) }
   const noArea = (v) => ({ o: `No existe el área "${v || ''}". Hay: ${(c.S.areas || []).map((a) => a.n).join(', ') || 'ninguna'}. Usa crear_area si hace falta.` })
   const row = (x) => `#${x.id} ${x.day} ${WDS[FK(x.day).getDay()]} ${x.s != null ? fmt(x.s) + '-' + fmt(x.e) : x.ty === 'task' ? 'sin hora' : 'todo el día'} "${x.t}" ${x.ty === 'task' ? (x.done ? 'tarea HECHA' : x.day < c.TK ? 'tarea ATRASADA' : 'tarea') : 'evento'}${x.rep ? ', se repite' : ''}${x.imp ? ', importante' : ''}${x.sub ? ', en ' + x.sub : ''}${((z) => (z ? ', área ' + z.n : ''))(c.areaOf?.(x))}`
   const rows = (xs, max = 45) => xs.slice(0, max).map(row).join('\n') + (xs.length > max ? `\n… y ${xs.length - max} más` : '')
@@ -126,7 +128,7 @@ export function makeTools(c) {
         const s = hourOf(e.hora)
         const same = c.S.items.find((x) => x.day === day && norm(x.t) === norm(t) && (x.s ?? null) === s)
         if (same) { ids.push(same.id); out.push(row(same) + ' (ya existía, no se ha duplicado)'); continue }
-        const ar = areaFor(e.area, t), r = role(e.rol) || ar?.r || c.guessRole(t, !!ar), dur = e.duracion_min > 0 ? e.duracion_min / 60 : null
+        const ar = areaFor(area(e.area) || named(e.area) ? e.area : '', t), r = role(e.rol) || ar?.r || c.guessRole(t, !!ar), dur = e.duracion_min > 0 ? e.duracion_min / 60 : null
         const ty = /^ev/i.test(e.tipo || '') || (!e.tipo && s != null) ? 'ev' : 'task', rep = REP[norm(e.repetir || '')]
         const f = { day, t: t[0].toUpperCase() + t.slice(1, 200), r, ty, cal: c.calFor(r), notes: e.nota || undefined, imp: e.importante || undefined, alarm: alarmOf(e.aviso), area: ar?.id, sub: String(e.lugar || '').slice(0, 120), link: /^https?:/.test(e.enlace || '') ? e.enlace : undefined, ...(s != null ? { s, e: Math.min(24, s + (dur || 1)) } : { dur: dur || 0.5 }) }
         let x
@@ -183,7 +185,7 @@ export function makeTools(c) {
       return { o: `Eliminado: ${[...xs].map((x) => x.t).slice(0, 20).join(', ')}`, log: 'Eliminado: ' + some([...xs]) }
     },
     borrar_apunte(a) { const f = c.notes().find(([, n]) => n.id === a.id); if (!f) return { o: 'No existe ese apunte.' }; const [z, n] = f; z.notes = z.notes.filter((q) => q.id !== n.id); c.forget((n.files || []).map((q) => q.id)); return { o: `Apunte "${n.t}" eliminado.`, log: 'Apunte eliminado: ' + (n.t || 'Sin título') } },
-    organizar() { const n = c.organize(); return { o: n ? `${n} tareas colocadas:\n` + rows(c.onDay(c.TK).filter((x) => x.ty === 'task' && x.s != null && !x.done)) : 'No había tareas sin hora para hoy, o no caben.', log: n ? `Colocadas ${n} tareas en tus huecos de hoy` : '' } },
+    organizar(a) { const k = dayOf(a.dia) || c.TK, n = c.organize(k); return { o: n ? `${n} tareas colocadas con descansos:\n` + rows(c.onDay(k).filter((x) => x.ty === 'task' && x.s != null && !x.done)) : 'No había tareas sin hora ese día, o ya no caben sin quitar horas de sueño.', log: n ? `Colocadas ${n} tareas en tus huecos` : '' } },
     ver_areas(a) {
       const A = a.area ? [area(a.area)].filter(Boolean) : c.S.areas || []
       if (!A.length) return a.area ? noArea(a.area) : { o: 'No hay áreas creadas.' }

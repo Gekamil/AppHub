@@ -14,3 +14,25 @@ export function planStudy({ day, topics = [], name, freq = 'd', dur = 0.75, toda
     return { day: k, t: last || !topics.length ? `${last ? 'Repaso general' : 'Repasar'}: ${name}` : `Repasar ${topics[i % topics.length]}`, dur, ...(s + dur <= free[1] ? { s, e: s + dur } : {}) }
   })
 }
+// De cuándo a cuándo coloca cosas la app por su cuenta: lo demás es para dormir
+export const WAKE = 9, REST = 21.5
+// Reparte unas tareas (sus duraciones) en un día con el mayor descanso que quepa entre ellas y sin tocar la hora de comer
+// si se puede. busy: [[inicio, fin]]. Devuelve la hora de cada una, o null si ese día ya no cabe.
+export function fitDay(busy, durs, from = WAKE) {
+  let best = []
+  for (const gap of [2, 1.5, 1, 0.75, 0.5, 0.25]) {
+    const m = Math.min(gap, 0.5), taken = [...busy.map(([a, b]) => [a - m, b + m]), ...(gap >= 0.5 ? [[14, 15]] : [])]
+    let cur = Math.max(WAKE, Math.ceil(from * 4) / 4)
+    const out = durs.map((d) => {
+      let s = cur
+      for (let hit; (hit = taken.find(([a, b]) => s < b - 0.01 && s + d > a + 0.01));) s = Math.ceil(hit[1] * 4 - 0.01) / 4
+      if (s + d > REST) return null
+      cur = s + d + gap
+      return s
+    })
+    const n = (l) => l.filter((x) => x != null).length
+    if (!best.length || n(out) > n(best)) best = out
+    if (n(out) === durs.length) break
+  }
+  return best
+}

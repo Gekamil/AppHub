@@ -39,7 +39,7 @@ test('bucle: usa herramientas, le llega el resultado y aguanta argumentos rotos'
   assert.equal(out, 'Listo'); assert.equal(seen[1].messages[2].content, 'ver_dias2026-12-14'); assert.match(seen[1].messages[3].content, /no válidos/)
   let k = 0; const end = await runAgent({ ask: async (b) => (b.tools ? { tool_calls: [{ id: 'x', function: { name: 'huecos', arguments: '{}' } }] } : { content: 'fin ' + k }), run: () => ++k, messages: [], max: 4 }); assert.equal(end, 'fin 3')
 })
-test('las herramientas se describen sin pasarse de tamaño', () => { assert.ok(JSON.stringify(DEFS).length < 10800); assert.equal(toNote('### T\n* a'), '# T\n• a') })
+test('las herramientas se describen sin pasarse de tamaño', () => { assert.ok(JSON.stringify(DEFS).length < 11400); assert.equal(toNote('### T\n* a'), '# T\n• a') })
 test('avisa de lo que coincide, del examen sin plan y de lo atrasado; el resumen lo cuenta', () => {
   const c = { ...ctx([ev(1, '2026-12-12', 16, 'Clase', { e: 18 }), ev(2, '2026-12-12', 17, 'Dentista'), ev(3, '2026-12-15', 10, 'Examen de redes'), { id: 4, day: '2026-12-10', t: 'Leer', ty: 'task' }]), free: () => ['de 12:00 a 16:00'], exPlan: () => [] }
   c.exams = () => c.S.items.filter((x) => /^Examen/.test(x.t))
@@ -101,6 +101,8 @@ test('cada cosa a su asignatura: reconoce las que existen y crea las que faltan'
   const c = ctx(); c.S.areas = [{ id: 'm', n: 'Matemáticas' }]; const T = makeTools(c), by = (t) => c.S.areas.find((a) => a.id === c.S.items.find((x) => x.t === t).area)?.n
   T.run('crear', { elementos: [{ titulo: 'Repaso de mates', dia: '2026-12-14', hora: '17:00', area: 'mates' }, { titulo: 'Entregar redacción', dia: '2026-12-15', area: 'Lengua' }, { titulo: 'Deberes mates', dia: '2026-12-15', area: 'Lengua' }, { titulo: 'Dentista', dia: '2026-12-16', area: 'Personal' }] })
   assert.deepEqual(['Repaso de mates', 'Entregar redacción', 'Deberes mates', 'Dentista'].map(by), ['Matemáticas', 'Lengua', 'Matemáticas', undefined]); assert.equal(c.S.areas.length, 2)
+  c.asked = () => ({ id: 'q', t: 'añade el lunes yoga y deberes de mates y de física' }); T.run('crear', { elementos: [{ titulo: 'Yoga', dia: '2026-12-14', hora: '08:00 - 09:00', area: 'Salud', nota: null, duracion_min: '90' }, { titulo: 'Problemas', dia: '2026-12-14', area: 'Física' }, { titulo: 'Leer', dia: '2026-12-14', area: 'Deberes' }] })
+  assert.deepEqual([by('Yoga'), by('Problemas'), c.S.areas.length], [undefined, 'Física', 3]); assert.deepEqual([c.S.items.at(-3).s, c.S.items.at(-3).e], [8, 9.5]); c.asked = undefined
   c.setArea = (x, id) => { x.area = id || '-' }
   T.run('editar', { ids: [c.S.items[0].id], area: 'lengua' }); assert.equal(by('Repaso de mates'), 'Lengua')
   T.run('editar', { ids: [c.S.items[0].id], area: 'ninguna' }); assert.equal(c.S.items[0].area, '-')

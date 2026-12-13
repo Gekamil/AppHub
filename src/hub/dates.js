@@ -153,3 +153,36 @@ export function parseICS(src, now = new Date()) {
   }
   return res
 }
+
+/* ---------- lo que se escribe a mano ---------- */
+// «a las 5 y media de la tarde» → «a las 17:30»
+export const clock = (v) => String(v)
+  .replace(/(\ba las? \d{1,2})\s+y\s+(media|cuarto)\b/gi, (_, h, m) => `${h}:${/media/i.test(m) ? 30 : 15}`)
+  .replace(/\b(a las? )(\d{1,2})\s+menos\s+cuarto\b/gi, (_, a, h) => `${a}${(+h + 23) % 24}:45`)
+  .replace(/\b(\d{1,2})([:.]\d{2})?\s*h?\s+de la (tarde|noche|mañana|manana)\b/gi, (x, h, m, p) => (+h > 12 ? `${h}${m || ''}` : /^m/i.test(p) ? `${h}${m || ''}` : +h === 12 ? (/noche/i.test(p) ? x : `12${m || ''}`) : `${+h + 12}${m || ''}`))
+const HAS = /\ba las? \d|\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s*h\b/i
+// «gimnasio a las 9, dentista a las 11 y cenar a las 21» → una frase por cosa. Una coma o una «y» solo separan si lo de
+// antes ya tiene su hora («pan y leche a las 9» es una sola), o si es una lista sin horas
+export function splitAsk(q) {
+  const t = clock(q).replace(/:(?!\d)/g, ' '), timed = HAS.test(t), out = []
+  for (const line of t.split(/\s*[\n;•]+\s*/)) {
+    const commas = /,/.test(line)
+    let cur = ''
+    for (const p of line.split(/(\s*,\s*(?:y\s+)?|\s+y\s+(?:luego\s+|después\s+|también\s+)?)/i)) {
+      if (/^\s*(,|y\s)/i.test(p) && cur) { if (timed ? HAS.test(cur) : commas) { out.push(cur); cur = '' } else cur += p } else cur += p
+    }
+    out.push(cur)
+  }
+  return out.map((x) => x.replace(/^[\s-]+/, '').trim()).filter(Boolean)
+}
+// «añádeme 4 cosas para mañana: …» → lo que hay que apuntar, sin la orden. null si no pide apuntar nada; weak si el verbo
+// también sirve para otras cosas («pon el tema oscuro»)
+export function addAsk(q) {
+  const m = String(q).match(/^\s*(?:(?:hola|oye|hub|por favor|puedes|quiero|necesito|me)[\s,]+)*(cr[eé]a|a[ñn][aá]d|ap[uú]nt|p[oó]n|ag[eé]nda|recu[eé]rda|nuev[ao]|an[oó]ta|agr[eé]ga|m[eé]te)[a-záéíóú]*\s+/i)
+  if (!m) return null
+  const t = q.slice(m[0].length)
+    .replace(/^(?:(?:estas?|estos?|las|los)\s+)?(?:\d+|dos|tres|cuatro|cinco|seis|varias|unas)\s+(?:cosas|tareas|eventos)\s*/i, '')
+    .replace(/^(?:una?\s+|el\s+|la\s+)?(?:nueva\s+|nuevo\s+)?(?:(?:tarea|evento|recordatorio|cita)\b\s*(?:llamad[ao]\s+|que se llame\s+)?)?:?\s*/i, '')
+  if (/^(?:unos?\s+|unas\s+)?(apuntes?|res[uú]men|esquema|test|preguntas|tarjetas|plan|[aá]rea|asignatura|rutina|rol|calendario|nota)\b/i.test(t)) return null // eso solo lo sabe hacer la IA
+  return { t, weak: /^[pm]/i.test(m[1]) }
+}
