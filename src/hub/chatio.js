@@ -1,6 +1,6 @@
 // Lo que el chat pide fuera de la app: la IA, la voz y leer los archivos adjuntos.
 import { RENDER_BACKEND_URL } from '../services/baileysBridge'
-import { fileURL, heavy, side, setSide, cloudSide } from './files'
+import { fileURL, blobOf, heavy, side, setSide, cloudSide } from './files'
 import { linesOf, pagesOf, sections, strange } from './docs'
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
@@ -90,7 +90,12 @@ export const isPdf = (f) => /pdf/.test(f.t) || /\.pdf$/i.test(f.n)
 let lib = null
 export async function openPdf(url) {
   lib = lib || Promise.all([import('pdfjs-dist/legacy/build/pdf.min.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([l, w]) => { l.GlobalWorkerOptions.workerSrc = w.default; return l }).catch((e) => { lib = null; throw e })
-  return (await lib).getDocument({ url, isEvalSupported: false }).promise
+  const L = await lib, b = blobOf(url)
+  if (!b || b.size < 2e7) return L.getDocument({ url, isEvalSupported: false }).promise
+  // un PDF grande no se carga entero en memoria (un móvil cerraría la app): se lee solo el trozo que hace falta
+  const range = new L.PDFDataRangeTransport(b.size, null)
+  range.requestDataRange = (a, z) => b.slice(a, z).arrayBuffer().then((d) => range.onDataRange(a, new Uint8Array(d)), () => range.abort())
+  return L.getDocument({ range, disableAutoFetch: true, disableStream: true, isEvalSupported: false }).promise
 }
 // el texto de la página, invisible y en su sitio, para poder seleccionarlo
 export async function textOver(doc, i, div) {

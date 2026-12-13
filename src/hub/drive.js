@@ -37,7 +37,7 @@ export async function connectDrive() {
   location.href = (await r.json()).url
 }
 // solo se olvida el permiso en esta cuenta: los archivos se quedan en Drive y al volver a conectar aparecen
-export async function leaveDrive(user) { await driveKey(user, null); reset(user); st = 'ask' }
+export async function leaveDrive(user) { await driveKey(user, null); localStorage.removeItem(HALF); reset(user); st = 'ask' }
 
 async function access(again) {
   if (!again && tok && tok.until > Date.now()) return tok.t
@@ -81,26 +81,35 @@ async function home() {
   if (!folder) folder = (await (await call(`${G}drive/v3/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'StudentHub', mimeType: 'application/vnd.google-apps.folder', appProperties: { hub: 'folder' } }) })).json()).id
   return folder
 }
+// subidas a medias: si se cierra la app, al volver se sigue por donde iba (Google las guarda una semana)
+const HALF = 'hub_up_half', half = () => { try { return JSON.parse(localStorage.getItem(HALF) || '{}') } catch (e) { return {} } }
+const setHalf = (id, u) => { const h = half(); if (u) h[id] = u; else delete h[id]; try { localStorage.setItem(HALF, JSON.stringify(h)) } catch (e) {} }
 // `old`: venía de la nube de la app; se anota para borrar aquella copia más adelante
 export async function putDrive(id, name, blob, { old = false, onStep } = {}) {
   if ((await inDrive()).has(id)) return
   const meta = { name, parents: [await home()], appProperties: { hub: id, ...(old && { old: '1' }) } }, type = blob.type || 'application/octet-stream'
   const begin = () => call(`${G}upload/drive/v3/files?uploadType=resumable&fields=${FIELDS}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify(meta) })
   // la carpeta se ha borrado en Drive: se crea otra
-  const up = (await begin().catch(async (e) => { if (e.status !== 404) throw e; folder = ''; meta.parents = [await home()]; return begin() })).headers.get('Location')
+  const open = async () => (await begin().catch(async (e) => { if (e.status !== 404) throw e; folder = ''; meta.parents = [await home()]; return begin() })).headers.get('Location')
+  let up = half()[id], r = null
   const send = (range, body) => call(up, { method: 'PUT', headers: { ...(range && { 'Content-Range': range }) }, body }, (r) => r.ok || r.status === 308)
   try {
+    if (up) r = await send(`bytes */${blob.size}`).catch((e) => { if (!e.status) throw e; return null })
+    if (!r) { up = await open(); if (blob.size > CHUNK) setHalf(id, up) }
     for (let at = 0, fails = 0; ;) {
-      const end = Math.min(blob.size, at + CHUNK)
-      let r
-      try { r = await send(blob.size ? `bytes ${at}-${end - 1}/${blob.size}` : '', blob.slice(at, end)); fails = 0 } catch (e) {
-        // se corta la red a mitad: se pregunta a Google por dónde iba y se sigue desde ahí
-        if (e.status || e.message === 'lleno' || e.message === 'conectar' || ++fails > 3) throw e
-        await wait(1500 * fails)
-        r = await send(`bytes */${blob.size}`)
+      if (!r) {
+        const end = Math.min(blob.size, at + CHUNK), part = await blob.slice(at, end).arrayBuffer() // Safari envía mal un trozo de un Blob guardado: se manda ya leído
+        if (part.byteLength !== end - at) throw new Error('no se puede leer')
+        try { r = await send(blob.size ? `bytes ${at}-${end - 1}/${blob.size}` : '', part); fails = 0 } catch (e) {
+          // se corta la red a mitad: se pregunta a Google por dónde iba y se sigue desde ahí
+          if (e.status || e.message === 'lleno' || e.message === 'conectar' || ++fails > 3) throw e
+          await wait(1500 * fails)
+          r = await send(`bytes */${blob.size}`)
+        }
       }
       if (r.ok) {
         const f = await r.json()
+        setHalf(id)
         if (+f.size !== blob.size) { call(`${G}drive/v3/files/${f.id}`, { method: 'DELETE' }).catch(() => {}); throw new Error('a medias') }
         ids.set(id, f)
         return
@@ -108,8 +117,9 @@ export async function putDrive(id, name, blob, { old = false, onStep } = {}) {
       const got = r.headers.get('Range')
       at = got ? +got.split('-')[1] + 1 : 0
       onStep?.(at / blob.size)
+      r = null
     }
-  } catch (e) { listed = 0; ids = null; throw e } // quizá sí llegó: antes de repetir se vuelve a mirar
+  } catch (e) { if (e.status) setHalf(id); listed = 0; ids = null; throw e } // quizá sí llegó: antes de repetir se vuelve a mirar
 }
 // null si no está en Drive
 export async function getDrive(id) {

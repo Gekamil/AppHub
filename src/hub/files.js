@@ -4,10 +4,10 @@
 import { putFile, getFile, dropFile, isGuestUser } from '../services/firebase'
 import { startDrive, driveState, inDrive, knownInDrive, putDrive, getDrive, dropDrive, oldGone } from './drive'
 
-const SMALL = 15, LARGE = 100 // MB por archivo: en la nube de la app y en Drive
+export const CLOUD_MAX = 15 * 1048576 // lo máximo por archivo en la nube de la app; en Drive no hay tope
 const FREE = 40 * 1048576 // lo que cada cuenta puede ocupar en la nube de la app cuando se puede usar Drive
 const KEEP = 600 * 1048576 // lo que se guarda aquí de lo que ya está en Drive: el resto se vuelve a bajar al abrirlo
-const urls = new Map(), busy = new Map()
+const urls = new Map(), blobs = new Map(), busy = new Map()
 let dbp = null
 const db = () => (dbp = dbp || new Promise((ok, no) => {
   const r = indexedDB.open('hub_files', 1)
@@ -35,9 +35,6 @@ async function shrink(file) {
 
 export async function addFile(file, user) {
   const blob = await shrink(file)
-  await startDrive(user).catch(() => {})
-  const max = ['no', 'ask'].includes(driveState()) ? SMALL : LARGE
-  if (blob.size > max * 1048576) throw new Error(`"${file.name}" ocupa más de ${max} MB${driveState() === 'ask' ? `. Si conectas Google Drive en Ajustes, el máximo es ${LARGE} MB` : ''}`)
   const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = blob.type || 'application/octet-stream'
   navigator.storage?.persist?.().catch(() => {})
   await run('readwrite', (s) => s.put({ id, blob, up: false, n: file.name })).catch((e) => {
@@ -89,7 +86,7 @@ async function upload(id, user) {
     return null
   }
   if (!f || f.up) return null
-  if (f.blob.size > SMALL * 1048576) return { k: 'here' }
+  if (f.blob.size > CLOUD_MAX) return { k: 'here' }
   if (driveState() === 'ask' && mine().reduce((s, z) => s + (z.id === id || jobs.has(z.id) ? 0 : z.s || 0), f.blob.size) > FREE) return { k: 'here' }
   set(id, { k: 'up', p: 0 })
   await putFile(user, id, new Uint8Array(await f.blob.arrayBuffer()), f.blob.type)
@@ -116,6 +113,7 @@ export async function cloudSide(id, user) {
   if (isGuestUser(user)) return null
   try { const b = await getFile(user, id + 'x'); return b && JSON.parse(new TextDecoder().decode(b)) } catch (e) { return null }
 }
+export const blobOf = (url) => blobs.get(url)
 export const urlNow = (id) => urls.get(id) || ''
 // verlo obligaría a descargar algo grande: para una miniatura no compensa
 export const heavy = async (id) => (mine().find((z) => z.id === id)?.s || 0) > 5 * 1048576 && !(await local(id))
@@ -131,7 +129,7 @@ export function fileURL(f, user) {
       b = b || await getFile(user, f.id).catch(() => null)
       if (b) { blob = new Blob([b], { type: f.t }); run('readwrite', (s) => s.put({ id: f.id, blob, up: true, d, n: f.n })).then(trim).catch(() => {}) }
     }
-    if (blob) urls.set(f.id, URL.createObjectURL(blob))
+    if (blob) { const u = URL.createObjectURL(blob); urls.set(f.id, u); blobs.set(u, blob) }
     return urls.get(f.id) || null
   })().finally(() => busy.delete(f.id)))
   return busy.get(f.id)
