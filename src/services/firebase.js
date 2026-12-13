@@ -3,7 +3,7 @@
 // puede abrir su dueño (ver firestore.rules). El servidor de Render ya no recibe ni cuentas ni tareas.
 
 import { db, auth } from './firebaseConfig.js'
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, deleteField, runTransaction, collection, getDocs, Bytes } from 'firebase/firestore'
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, deleteField, runTransaction, enableNetwork, disableNetwork, collection, getDocs, Bytes } from 'firebase/firestore'
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth'
 
 const ACCOUNTS_DB_KEY = 'studenthub_accounts_database'
@@ -609,4 +609,6 @@ export const updateCloudAccount = (user, change) => updateCloudDoc(getAccountDoc
 })
 export const watchCloudDoc = (id, onData, onError) => onSnapshot(doc(db, 'shared_calendars', id), (s) => { if (s.exists() && !s.metadata.hasPendingWrites) onData(s.data()) }, onError || (() => {}))
 export const watchCloudAccount = (user, onData, onError) => watchCloudDoc(getAccountDocId(user.email), onData, onError)
+// Tras suspender el móvil o el ordenador la conexión puede quedarse muerta sin avisar: se corta y se abre otra
+export const reconnectCloud = () => disableNetwork(db).finally(() => enableNetwork(db)).catch(() => {})
 export const idToken = () => auth.currentUser?.getIdToken() ?? Promise.resolve('')

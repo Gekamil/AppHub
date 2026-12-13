@@ -1739,13 +1739,13 @@ export function mountHub(host,{user,onLogout}={}){
   else if(!typing&&e.key.toLowerCase()==='n'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.querySelector('.ov')){e.preventDefault();ACTIVE.newTask()}
   else if(!typing&&!document.querySelector('.ov')&&ACTIVE.key(e))e.preventDefault()};
  // al salir o pasar a segundo plano se envía lo pendiente; al volver la conexión se reenvía todo
- const onHide=()=>{if(document.visibilityState==='hidden')flushSync()},onNet=e=>{const on=e.type==='online';if(on)resync(S,USER);APPS.forEach(a=>a.net(on))};
- document.addEventListener('visibilitychange',onHide);addEventListener('pagehide',flushSync);addEventListener('online',onNet);addEventListener('offline',onNet);
+ const onHide=()=>{if(document.visibilityState==='hidden')flushSync();else resync()},onNet=e=>{const on=e.type==='online';if(on)resync();APPS.forEach(a=>a.net(on))};
+ document.addEventListener('visibilitychange',onHide);addEventListener('pagehide',flushSync);addEventListener('focus',resync);addEventListener('online',onNet);addEventListener('offline',onNet);
  document.addEventListener('keydown',onKey);
- let day=TK;const clock=setInterval(()=>{if(tickClock())APPS.forEach(a=>a.refresh());if(TK!==day){day=TK;grow();told()}tickNotices();ACTIVE?.tick()},30000);
+ let day=TK,beat=Date.now();const clock=setInterval(()=>{if(Date.now()-beat>90000)resync();beat=Date.now();if(tickClock())APPS.forEach(a=>a.refresh());if(TK!==day){day=TK;grow();told()}tickNotices();ACTIVE?.tick()},30000);
  told();checkInitialWidgetRoute(api.route);const offRoute=listenWidgetRoute(api.route);
  loadNews().then(()=>APPS.forEach(a=>a.refreshNews()));
  const first=setTimeout(()=>ACTIVE?.tick(),6000); // con cuenta, después de recibir lo de otros dispositivos
- return ()=>{resetSync();stopCloud();document.removeEventListener('keydown',onKey);document.removeEventListener('visibilitychange',onHide);removeEventListener('pagehide',flushSync);removeEventListener('online',onNet);removeEventListener('offline',onNet);flushSync();clearInterval(clock);clearTimeout(first);offRoute();api.destroy();APPS.length=0;ACTIVE=null}
+ return ()=>{resetSync();stopCloud();document.removeEventListener('keydown',onKey);document.removeEventListener('visibilitychange',onHide);removeEventListener('pagehide',flushSync);removeEventListener('focus',resync);removeEventListener('online',onNet);removeEventListener('offline',onNet);flushSync();clearInterval(clock);clearTimeout(first);offRoute();api.destroy();APPS.length=0;ACTIVE=null}
 }
 export { mark }

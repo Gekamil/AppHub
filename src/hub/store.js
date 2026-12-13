@@ -3,7 +3,7 @@
 // así siguen funcionando la sincronización con Render/Firestore, el bot de WhatsApp y la IA.
 import {
   getUserTasks, saveUserTasks, getUserCalendars, saveUserCalendars, saveUserRoles,
-  isGuestUser, hasCloudSession, updateCloudAccount, updateCloudDoc, watchCloudAccount,
+  isGuestUser, hasCloudSession, updateCloudAccount, updateCloudDoc, watchCloudAccount, reconnectCloud,
 } from '../services/firebase'
 import { flatten, unflatten, stamp, merge, stable } from './merge'
 import { pad, K, FK } from './dates'
@@ -156,7 +156,7 @@ const canonTasks = (list) => JSON.stringify((list || []).filter((t) => t && t.id
 
 /* ---------- guardar y sincronizar ---------- */
 // `flat` es la foto de lo último guardado aquí y `meta` la hora de cada cambio: con eso se fusiona con la nube (ver merge.js)
-let flat = new Map(), meta = {}, who = null, timer = null, busy = false, version = 0, onRemote = null, onState = null, live = false
+let flat = new Map(), meta = {}, who = null, timer = null, busy = false, version = 0, onRemote = null, onState = null, live = false, refused = 0, relisten = null, woke = 0
 const metaKey = (user) => `hub_meta_${isGuestUser(user) ? 'guest' : user.uid}`
 const prefsOf = (S) => Object.fromEntries(PREF_KEYS.map((k) => [k, S[k]]))
 const flatOf = (S) => flatten({ tasks: S.items.map(toOld), calendars: S.cals.map(calToOld), roles: S.roles.map(roleToOld), prefs: prefsOf(S) })
@@ -168,8 +168,7 @@ export function resetSync() { clearTimeout(timer); timer = null; live = false; v
 function saveLocal(S, user) {
   saveUserTasks(S.items.map(toOld), user)
   saveUserCalendars(S.cals.map(calToOld), user)
-  saveUserRoles(S.roles.map(roleToOld), user)
-  try { localStorage.setItem(prefsKey(user), JSON.stringify(prefsOf(S))) } catch (e) { onState?.('full') }
+  try { saveUserRoles(S.roles.map(roleToOld), user); localStorage.setItem(prefsKey(user), JSON.stringify(prefsOf(S))) } catch (e) { onState?.('full') }
   saveMeta()
 }
 export function persist(S, user) {
@@ -189,6 +188,9 @@ function cloudFlat(d) {
   const roles = d.roles?.length ? d.roles : d.categories || []
   return flatten({ tasks: (d.tasks || []).filter((t) => t && t.id != null).map((t) => toOld(fromOld(t, fb))), calendars: (d.calendars || []).map((c) => calToOld(calFromOld(c))), roles: roles.map((r) => roleToOld(roleFromOld(r))), prefs: migrateLook(d.hubPrefs) || {} })
 }
+// Firestore rechaza a veces una petición suelta: se insiste, y solo se pide volver a entrar si no deja de pasar
+const refuse = () => { if (++refused > 3) onState?.('login') }
+const limit = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('timeout')), ms) })]).finally(() => clearTimeout(t)) }
 async function push() {
   timer = null
   if (!live || busy) { if (busy) schedule(); return }
@@ -196,19 +198,22 @@ async function push() {
   const v = version
   let r = null
   try {
-    await updateCloudAccount(who, (d) => {
+    // con límite: un envío cortado al suspender el móvil no debe bloquear los siguientes (si llega tarde, se fusiona igual)
+    await limit(updateCloudAccount(who, (d) => {
       r = merge(flat, meta, cloudFlat(d), parseMeta(d.meta))
       if (!r.toRemote) return null
       const o = unflatten(r.flat)
       return { tasks: o.tasks, calendars: o.calendars, roles: o.roles, categories: o.roles, hubPrefs: o.prefs, meta: JSON.stringify(r.meta) }
-    })
+    }), 30000)
     busy = false
+    refused = 0
     if (v === version) receive(r.flat, r.meta, false)
     else schedule()
+    relisten?.()
     onState?.('ok')
   } catch (e) {
     busy = false
-    if (e?.code === 'permission-denied') return onState?.('login')
+    if (e?.code === 'permission-denied') { refuse(); return schedule(10000) }
     if (e?.code === 'invalid-argument') return onState?.('full')
     schedule(30000)
   }
@@ -221,8 +226,12 @@ function receive(rf, rm, echo = true) {
   saveMeta()
   if (r.toRemote && echo) schedule()
 }
-// tras estar sin conexión
-export const resync = () => schedule(0)
+// al volver la red, al volver a la app o tras suspender el equipo
+export function resync() {
+  if (!live || Date.now() - woke < 10000) return
+  woke = Date.now()
+  reconnectCloud().then(() => { relisten?.(); schedule(0) })
+}
 // foto de todo por piezas y vuelta atrás de unos cambios concretos: lo que se haya tocado después no se deshace
 export const photo = flatOf
 export const diff = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((k) => !/^l:(chat|mem|rout)/.test(k) && stable(a.get(k)) !== stable(b.get(k))).map((k) => [k, a.get(k), b.get(k)])
@@ -238,17 +247,26 @@ export function flushSync() { if (timer) { clearTimeout(timer); push() } }
 // Cambios que llegan de otros dispositivos. onPatch aplica el cambio y devuelve el estado; onSync avisa: 'ok', 'login' o 'full'
 export function watchCloud(user, onPatch, onSync) {
   if (isGuestUser(user)) return () => {}
-  let stop = () => {}, alive = true
+  let stop = () => {}, alive = true, retry = null, fails = 0
   onState = onSync
   onRemote = (patch) => { const S = onPatch(patch); saveLocal(S, user); return S }
   hasCloudSession(user).then((ok) => {
     if (!alive) return
     if (!ok) return onSync('login')
     live = true
-    stop = watchCloudAccount(user, (d) => receive(cloudFlat(d), parseMeta(d.meta)), (e) => e?.code === 'permission-denied' && onSync('login'))
+    // un error apaga la escucha para siempre: hay que abrir otra
+    const listen = () => {
+      clearTimeout(retry); retry = null; stop()
+      stop = watchCloudAccount(user, (d) => { if (fails) { fails = refused = 0; schedule() } receive(cloudFlat(d), parseMeta(d.meta)) }, (e) => {
+        if (e?.code === 'permission-denied') refuse()
+        retry = setTimeout(listen, Math.min(60000, 2000 * 2 ** fails++))
+      })
+    }
+    relisten = () => { if (retry) listen() }
+    listen()
     schedule()
   })
-  return () => { alive = false; live = false; stop(); onRemote = onState = null }
+  return () => { alive = false; live = false; clearTimeout(retry); stop(); onRemote = onState = relisten = null; refused = 0 }
 }
 
 /* ---------- calendarios compartidos: todos los que tienen el código pueden editar ---------- */
