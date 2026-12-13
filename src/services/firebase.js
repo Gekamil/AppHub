@@ -3,6 +3,7 @@
 // puede abrir su dueño (ver firestore.rules). El servidor de Render ya no recibe ni cuentas ni tareas.
 
 import { db, auth } from './firebaseConfig.js'
+import { BIG, pack, unpack, put } from '../hub/pack.js'
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, deleteField, runTransaction, enableNetwork, disableNetwork, collection, getDocs, Bytes } from 'firebase/firestore'
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth'
 
@@ -159,10 +160,17 @@ export const getAllAccounts = () => {
   return []
 }
 
+// Las tareas, los calendarios y los ajustes ya están en su propia clave: repetirlos en la cuenta llenaba el espacio del móvil
+const OWN_KEY = { tasks: 'studenthub_tasks_', calendars: 'studenthub_calendars_', hubPrefs: 'hub_prefs_', meta: 'hub_meta_' }
+const slim = ({ password, recoveryPending, categories, legacy, ...a }) => {
+  for (const k in OWN_KEY) if (localStorage.getItem(OWN_KEY[k] + a.uid) !== null) delete a[k]
+  return a
+}
+
 // Guardar lista de cuentas en la caché local
 const saveAllAccounts = (accounts) => {
   try {
-    localStorage.setItem(ACCOUNTS_DB_KEY, JSON.stringify(accounts.map(({ password, recoveryPending, ...a }) => a)))
+    put(ACCOUNTS_DB_KEY, JSON.stringify(accounts.map(slim)))
   } catch (e) {
     console.warn('Error guardando en caché local:', e)
   }
@@ -217,7 +225,7 @@ export const getCurrentUser = () => {
 
 // Establecer usuario activo y emitir evento
 export const setActiveUser = (user) => {
-  localStorage.setItem(ACTIVE_USER_KEY, JSON.stringify(user))
+  put(ACTIVE_USER_KEY, JSON.stringify(isGuestUser(user) ? user : slim(user)))
   window.dispatchEvent(new Event('studenthub_auth_changed'))
   return user
 }
@@ -255,10 +263,10 @@ const openSession = (account) => {
   const user = { ...rest, uid: local?.uid || account.uid, displayName: account.displayName || local?.displayName || email.split('@')[0], authMigrated: true }
   if (local) { user.tasks = local.tasks; user.calendars = local.calendars } else {
     try {
-      localStorage.setItem(`studenthub_tasks_${user.uid}`, JSON.stringify(user.tasks || []))
-      localStorage.setItem(`studenthub_calendars_${user.uid}`, JSON.stringify(user.calendars?.length ? user.calendars : DEFAULT_USER_CALENDARS))
-      if (user.hubPrefs) localStorage.setItem(`hub_prefs_${user.uid}`, JSON.stringify(user.hubPrefs))
-      if (meta) localStorage.setItem(`hub_meta_${user.uid}`, meta)
+      put(`studenthub_tasks_${user.uid}`, JSON.stringify(user.tasks || []))
+      put(`studenthub_calendars_${user.uid}`, JSON.stringify(user.calendars?.length ? user.calendars : DEFAULT_USER_CALENDARS))
+      if (user.hubPrefs) put(`hub_prefs_${user.uid}`, JSON.stringify(user.hubPrefs))
+      if (meta) put(`hub_meta_${user.uid}`, meta)
     } catch (e) {}
   }
   const roles = [local?.roles, account.roles, account.categories].find((r) => Array.isArray(r) && r.length)
@@ -278,7 +286,7 @@ export const loginUser = async (email, password) => {
   let account = null
   try {
     const snap = await getDoc(accountRef(mail))
-    if (snap.exists()) account = snap.data()
+    if (snap.exists()) account = await unpack(snap.data())
   } catch (e) {
     await signOut(auth).catch(() => {})
     throw new Error(isDenied(e) ? 'Hay que confirmar que este correo es tuyo. Pulsa en "¿Has olvidado tu contraseña?" y sigue el enlace del correo.' : NO_NET)
@@ -465,7 +473,7 @@ export const getUserTasks = (user = getCurrentUser()) => {
     const rawLocal = localStorage.getItem(`studenthub_tasks_${user.uid}`)
     if (rawLocal !== null) {
       const parsed = JSON.parse(rawLocal)
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed
+      if (Array.isArray(parsed)) return parsed
     }
     // Fallback a app_global_tasks
     const rawGlobal = localStorage.getItem('app_global_tasks')
@@ -483,10 +491,10 @@ export const getUserTasks = (user = getCurrentUser()) => {
 export const saveUserTasks = (tasks, user = getCurrentUser()) => {
   try {
     if (isGuestUser(user)) {
-      localStorage.setItem('studenthub_guest_tasks', JSON.stringify(tasks))
+      put('studenthub_guest_tasks', JSON.stringify(tasks))
       return
     }
-    localStorage.setItem(`studenthub_tasks_${user.uid}`, JSON.stringify(tasks))
+    put(`studenthub_tasks_${user.uid}`, JSON.stringify(tasks))
     const accounts = getAllAccounts()
     const idx = accounts.findIndex((a) => a.uid === user.uid)
     if (idx >= 0) {
@@ -495,6 +503,7 @@ export const saveUserTasks = (tasks, user = getCurrentUser()) => {
     }
   } catch (e) {
     console.warn('Error guardando tareas de usuario:', e)
+    throw e
   }
 }
 
@@ -570,10 +579,10 @@ export const getUserCalendars = (user = getCurrentUser()) => {
 export const saveUserCalendars = (calendars, user = getCurrentUser()) => {
   try {
     if (isGuestUser(user)) {
-      localStorage.setItem('studenthub_guest_calendars', JSON.stringify(calendars))
+      put('studenthub_guest_calendars', JSON.stringify(calendars))
       return
     }
-    localStorage.setItem(`studenthub_calendars_${user.uid}`, JSON.stringify(calendars))
+    put(`studenthub_calendars_${user.uid}`, JSON.stringify(calendars))
     const accounts = getAllAccounts()
     const idx = accounts.findIndex((a) => a.uid === user.uid)
     if (idx >= 0) {
@@ -582,12 +591,13 @@ export const saveUserCalendars = (calendars, user = getCurrentUser()) => {
     }
   } catch (e) {
     console.warn('Error guardando calendarios de usuario:', e)
+    throw e
   }
 }
 
 export const saveUserRoles = (roles, user) => {
   localStorage.setItem('app_shared_roles', JSON.stringify(roles))
-  if (!isGuestUser(user)) saveAllAccounts(getAllAccounts().map((a) => (a.uid === user.uid ? { ...a, roles, categories: roles } : a)))
+  if (!isGuestUser(user)) saveAllAccounts(getAllAccounts().map((a) => (a.uid === user.uid ? { ...a, roles } : a)))
 }
 
 /* ---------- datos en la nube ---------- */
@@ -603,12 +613,17 @@ export const updateCloudDoc = (id, change) => runTransaction(db, async (tx) => {
   const next = change(snap.exists() ? snap.data() : null)
   if (next) { const d = clean(next); tx.set(ref, d, { mergeFields: Object.keys(d) }) }
 })
-export const updateCloudAccount = (user, change) => updateCloudDoc(getAccountDocId(user.email), (cur) => {
-  const next = change(cur || {})
-  return next && { ...next, email: user.email.toLowerCase(), ownerUid: auth.currentUser.uid, authMigrated: true, updatedAt: new Date().toISOString(), ...(cur ? {} : { uid: user.uid, displayName: user.displayName || '' }) }
+export const updateCloudAccount = (user, change) => runTransaction(db, async (tx) => {
+  const ref = accountRef(user.email), snap = await tx.get(ref), cur = snap.exists() ? await unpack(snap.data()) : null, next = change(cur || {})
+  if (!next) return
+  const d = {
+    z: Bytes.fromUint8Array(await pack(next)), email: user.email.toLowerCase(), ownerUid: auth.currentUser.uid, authMigrated: true, updatedAt: new Date().toISOString(),
+    ...(cur ? Object.fromEntries(BIG.map((k) => [k, deleteField()])) : { uid: user.uid, displayName: user.displayName || '' }),
+  }
+  tx.set(ref, d, { mergeFields: Object.keys(d) })
 })
 export const watchCloudDoc = (id, onData, onError) => onSnapshot(doc(db, 'shared_calendars', id), (s) => { if (s.exists() && !s.metadata.hasPendingWrites) onData(s.data()) }, onError || (() => {}))
-export const watchCloudAccount = (user, onData, onError) => watchCloudDoc(getAccountDocId(user.email), onData, onError)
+export const watchCloudAccount = (user, onData, onError) => watchCloudDoc(getAccountDocId(user.email), (d) => unpack(d).then(onData).catch((e) => { console.warn('No se pudo leer la nube:', e); onError?.(e) }), onError)
 // Tras suspender el móvil o el ordenador la conexión puede quedarse muerta sin avisar: se corta y se abre otra
 export const reconnectCloud = () => disableNetwork(db).finally(() => enableNetwork(db)).catch(() => {})
 export const idToken = () => auth.currentUser?.getIdToken() ?? Promise.resolve('')

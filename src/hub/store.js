@@ -7,6 +7,7 @@ import {
 } from '../services/firebase'
 import { flatten, unflatten, stamp, merge, stable } from './merge'
 import { pad, K, FK } from './dates'
+import { put } from './pack'
 
 /* ---------- fechas ---------- */
 export { pad, K, FK }
@@ -150,6 +151,7 @@ export function loadState(user) {
   const calIds = new Set(cals.map((c) => String(c.id)))
   base.hidden = Array.isArray(base.hidden) ? [...new Set(base.hidden.map(String))].filter((id) => calIds.has(id)) : []
   track(base, user)
+  if (!isGuestUser(user)) saveLocal(base, user) // quita de la cuenta lo repetido por versiones anteriores
   return base
 }
 const canonTasks = (list) => JSON.stringify((list || []).filter((t) => t && t.id != null).map((t) => toOld(fromOld(t))))
@@ -161,17 +163,19 @@ const metaKey = (user) => `hub_meta_${isGuestUser(user) ? 'guest' : user.uid}`
 const prefsOf = (S) => Object.fromEntries(PREF_KEYS.map((k) => [k, S[k]]))
 const flatOf = (S) => flatten({ tasks: S.items.map(toOld), calendars: S.cals.map(calToOld), roles: S.roles.map(roleToOld), prefs: prefsOf(S) })
 const parseMeta = (v) => { try { return (typeof v === 'string' ? JSON.parse(v) : v) || {} } catch (e) { return {} } }
-const saveMeta = () => { try { localStorage.setItem(metaKey(who), JSON.stringify(meta)) } catch (e) {} }
+const saveMeta = () => put(metaKey(who), JSON.stringify(meta))
 function track(S, user) { who = user; flat = flatOf(S); meta = parseMeta(localStorage.getItem(metaKey(user))) }
 // ¿queda algo de aquí sin subir? y hora de la última vez que la nube confirmó que está todo
 export const syncInfo = () => ({ unsent, at: sentAt })
 export function resetSync() { unsent = false; sentAt = 0; clearTimeout(timer); timer = null; live = false; version++ }
 
+let noRoom = false
 function saveLocal(S, user) {
-  saveUserTasks(S.items.map(toOld), user)
-  saveUserCalendars(S.cals.map(calToOld), user)
-  try { saveUserRoles(S.roles.map(roleToOld), user); localStorage.setItem(prefsKey(user), JSON.stringify(prefsOf(S))) } catch (e) { onState?.('full') }
-  saveMeta()
+  const was = noRoom
+  noRoom = false
+  // cada cosa por su lado: que una no quepa no impide guardar las demás
+  for (const save of [() => saveUserTasks(S.items.map(toOld), user), () => saveUserCalendars(S.cals.map(calToOld), user), () => saveUserRoles(S.roles.map(roleToOld), user), () => put(prefsKey(user), JSON.stringify(prefsOf(S))), saveMeta]) try { save() } catch (e) { noRoom = true }
+  if (noRoom !== was) onState?.(noRoom ? 'disk' : 'ok')
 }
 export function persist(S, user) {
   const next = flatOf(S)
@@ -194,6 +198,13 @@ function cloudFlat(d) {
 // Firestore rechaza a veces una petición suelta: se insiste, y solo se pide volver a entrar si no deja de pasar
 const refuse = () => { if (++refused > 3) onState?.('login') }
 const limit = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('timeout')), ms) })]).finally(() => clearTimeout(t)) }
+// Lo de la nube; si una versión anterior de la app ha escrito también a su manera, se junta con lo comprimido
+function cloudOf(d) {
+  const f = cloudFlat(d), m = parseMeta(d.meta)
+  if (!d.legacy) return [f, m]
+  const r = merge(f, m, cloudFlat(d.legacy), parseMeta(d.legacy.meta))
+  return [r.flat, r.meta]
+}
 async function push() {
   timer = null
   if (!live || busy) { if (busy) schedule(); return }
@@ -203,17 +214,17 @@ async function push() {
   try {
     // con límite: un envío cortado al suspender el móvil no debe bloquear los siguientes (si llega tarde, se fusiona igual)
     await limit(updateCloudAccount(who, (d) => {
-      r = merge(flat, meta, cloudFlat(d), parseMeta(d.meta))
+      r = merge(flat, meta, ...cloudOf(d))
       if (!r.toRemote) return null
       const o = unflatten(r.flat)
-      return { tasks: o.tasks, calendars: o.calendars, roles: o.roles, categories: o.roles, hubPrefs: o.prefs, meta: JSON.stringify(r.meta) }
+      return { tasks: o.tasks, calendars: o.calendars, roles: o.roles, hubPrefs: o.prefs, meta: JSON.stringify(r.meta) }
     }), 20000)
     busy = false
     refused = 0
     if (v === version) { unsent = false; sentAt = Date.now(); receive(r.flat, r.meta, false) }
     else schedule()
     relisten?.()
-    onState?.('ok')
+    onState?.(noRoom ? 'disk' : 'ok')
   } catch (e) {
     busy = false
     if (e?.code === 'permission-denied') { refuse(); return schedule(10000) }
@@ -226,7 +237,7 @@ function receive(rf, rm, echo = true) {
   const r = merge(flat, meta, rf, rm)
   meta = r.meta
   if (r.toLocal) { const o = unflatten(r.flat); flat = flatOf(onRemote({ tasks: o.tasks, calendars: o.calendars, roles: o.roles, prefs: o.prefs, live: true })); version++ }
-  saveMeta()
+  try { saveMeta() } catch (e) {}
   if (r.toRemote && echo) schedule()
 }
 // al volver la red, al volver a la app o tras suspender el equipo
@@ -261,7 +272,7 @@ export function watchCloud(user, onPatch, onSync) {
     // un error apaga la escucha para siempre: hay que abrir otra
     const listen = () => {
       clearTimeout(retry); retry = null; stop()
-      stop = watchCloudAccount(user, (d) => { if (fails) { fails = refused = 0; schedule() } receive(cloudFlat(d), parseMeta(d.meta)) }, (e) => {
+      stop = watchCloudAccount(user, (d) => { if (fails) { fails = refused = 0; schedule() } receive(...cloudOf(d)) }, (e) => {
         if (e?.code === 'permission-denied') refuse()
         retry = setTimeout(listen, Math.min(60000, 2000 * 2 ** fails++))
       })
@@ -334,6 +345,7 @@ export function autoBackup(S, user, why) {
   let l = listBackups(user)
   if (l[0]?.sig === sig) return
   l = [{ at: Date.now(), why, n: own.length, sig, data }, ...l].slice(0, 8)
+  while (l.length > 1 && JSON.stringify(l).length > 8e5) l.pop() // que las copias no dejen sin sitio a tus datos
   // si no cabe, se van quitando las más antiguas (la nueva siempre se queda)
   while (l.length) { try { localStorage.setItem(bkKey(user), JSON.stringify(l)); return } catch (e) { if (l.length === 1) return; l.pop() } }
 }
