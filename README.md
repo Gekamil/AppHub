@@ -10,11 +10,13 @@
 <br><br>
 
 [![Abrir la app](https://img.shields.io/badge/Abrir_la_app-3f3f46?style=for-the-badge&logo=googlechrome&logoColor=white)](https://studenthub-design.vercel.app)
-[![Windows](https://img.shields.io/badge/Windows-3f3f46?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yIDJoOS41djkuNUgyek0xMi41IDJIMjJ2OS41aC05LjV6TTIgMTIuNWg5LjVWMjJIMnpNMTIuNSAxMi41SDIyVjIyaC05LjV6Ii8+PC9zdmc+)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub-Setup.exe)
-[![Android](https://img.shields.io/badge/Android-3f3f46?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub.apk)
+[![Windows](https://img.shields.io/badge/Windows-3f3f46?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yIDJoOS41djkuNUgyek0xMi41IDJIMjJ2OS41aC05LjV6TTIgMTIuNWg5LjVWMjJIMnpNMTIuNSAxMi41SDIyVjIyaC05LjV6Ii8+PC9zdmc+)](https://github.com/Gekamil/StudentHub/releases/latest/download/AppHub-Setup.exe)
+[![Android](https://img.shields.io/badge/Android-3f3f46?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Gekamil/StudentHub/releases/latest/download/AppHub.apk)
 
-[![Compilación](https://img.shields.io/github/actions/workflow/status/Gekamil/AppHub/build-apps.yml?branch=main&style=flat-square&label=compilaci%C3%B3n)](https://github.com/Gekamil/AppHub/actions/workflows/build-apps.yml)
-[![Último cambio](https://img.shields.io/github/last-commit/Gekamil/AppHub?style=flat-square&label=%C3%BAltimo%20cambio&color=52525b)](https://github.com/Gekamil/AppHub/commits/main)
+[![Compilación](https://img.shields.io/github/actions/workflow/status/Gekamil/StudentHub/build-apps.yml?branch=main&style=flat-square&label=compilaci%C3%B3n)](https://github.com/Gekamil/StudentHub/actions/workflows/build-apps.yml)
+[![Pruebas](https://img.shields.io/github/actions/workflow/status/Gekamil/StudentHub/tests.yml?branch=main&style=flat-square&label=pruebas)](https://github.com/Gekamil/StudentHub/actions/workflows/tests.yml)
+[![Licencia AGPL-3.0](https://img.shields.io/badge/licencia-AGPL--3.0-52525b?style=flat-square)](LICENSE)
+[![Último cambio](https://img.shields.io/github/last-commit/Gekamil/StudentHub?style=flat-square&label=%C3%BAltimo%20cambio&color=52525b)](https://github.com/Gekamil/StudentHub/commits/main)
 [![React 19](https://img.shields.io/badge/React-19-52525b?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![Vite 8](https://img.shields.io/badge/Vite-8-52525b?style=flat-square&logo=vite&logoColor=white)](https://vite.dev)
 [![Firebase](https://img.shields.io/badge/Firebase-52525b?style=flat-square&logo=firebase&logoColor=white)](https://firebase.google.com)
@@ -94,18 +96,18 @@ StudentHub junta el calendario, las tareas, los apuntes y los PDF en una sola ap
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/solo-la-pantalla.mp4"><img src="docs/media/solo-la-pantalla.webp" alt="Adelanto del vídeo «Solo la pantalla»" width="250"></a><br><br>
-      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/solo-la-pantalla.mp4">Solo la pantalla</a></b><br>
+      <a href="https://cdn.jsdelivr.net/gh/Gekamil/StudentHub@main/docs/media/solo-la-pantalla.mp4"><img src="docs/media/solo-la-pantalla.webp" alt="Adelanto del vídeo «Solo la pantalla»" width="250"></a><br><br>
+      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/StudentHub@main/docs/media/solo-la-pantalla.mp4">Solo la pantalla</a></b><br>
       <sub>La app en el trabajo, 24 s</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/la-bola.mp4"><img src="docs/media/la-bola.webp" alt="Adelanto del vídeo «La bola»" width="250"></a><br><br>
-      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/la-bola.mp4">La bola</a></b><br>
+      <a href="https://cdn.jsdelivr.net/gh/Gekamil/StudentHub@main/docs/media/la-bola.mp4"><img src="docs/media/la-bola.webp" alt="Adelanto del vídeo «La bola»" width="250"></a><br><br>
+      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/StudentHub@main/docs/media/la-bola.mp4">La bola</a></b><br>
       <sub>Modo oscuro y repaso, 24 s</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/del-caos-al-orden.mp4"><img src="docs/media/del-caos-al-orden.webp" alt="Adelanto del vídeo «Del caos al orden»" width="250"></a><br><br>
-      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/del-caos-al-orden.mp4">Del caos al orden</a></b><br>
+      <a href="https://cdn.jsdelivr.net/gh/Gekamil/StudentHub@main/docs/media/del-caos-al-orden.mp4"><img src="docs/media/del-caos-al-orden.webp" alt="Adelanto del vídeo «Del caos al orden»" width="250"></a><br><br>
+      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/StudentHub@main/docs/media/del-caos-al-orden.mp4">Del caos al orden</a></b><br>
       <sub>Una semana de clase, 29 s</sub>
     </td>
   </tr>
@@ -118,8 +120,8 @@ StudentHub junta el calendario, las tareas, los apuntes y los PDF en una sola ap
 | Dónde | Cómo | |
 |---|---|---|
 | **Web** | Se abre en el navegador y se puede instalar como app | [Abrir](https://studenthub-design.vercel.app) |
-| **Windows** | Instalador para el escritorio | [AppHub-Setup.exe](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub-Setup.exe) |
-| **Android** | APK con widgets para la pantalla de inicio | [AppHub.apk](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub.apk) |
+| **Windows** | Instalador para el escritorio | [AppHub-Setup.exe](https://github.com/Gekamil/StudentHub/releases/latest/download/AppHub-Setup.exe) |
+| **Android** | APK con widgets para la pantalla de inicio | [AppHub.apk](https://github.com/Gekamil/StudentHub/releases/latest/download/AppHub.apk) |
 
 Con cuenta, tus datos se sincronizan entre todos tus dispositivos.
 
@@ -149,7 +151,7 @@ flowchart LR
 <br>
 
 ```text
-AppHub/
+StudentHub/
 ├── src/hub/      La app: interfaz, asistente, documentos, sincronización y sus pruebas
 ├── api/          Funciones de Vercel: Drive, avisos, noticias y calendarios .ics
 ├── server/       Servidor Node: IA y WhatsApp
@@ -166,8 +168,8 @@ AppHub/
 Necesitas Node.js 22 o superior.
 
 ```bash
-git clone https://github.com/Gekamil/AppHub.git
-cd AppHub
+git clone https://github.com/Gekamil/StudentHub.git
+cd StudentHub
 npm install
 cp .env.example .env
 npm run dev
@@ -199,6 +201,16 @@ npm run dev
 
 > [!WARNING]
 > Lo que empieza por `VITE_` acaba dentro de la web y cualquiera puede leerlo. No pongas ahí una clave en producción.
+
+## Colaborar
+
+Los avisos de fallos y las ideas son bienvenidos: [abre una incidencia](https://github.com/Gekamil/StudentHub/issues/new/choose). Si quieres enviar código, empieza por la [guía para colaborar](CONTRIBUTING.md). Para un problema de seguridad, sigue los pasos de [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+StudentHub es software libre con licencia [AGPL-3.0](LICENSE). Puedes usarlo, estudiarlo y cambiarlo. Si repartes una versión modificada o la ofreces por internet, tienes que publicar también su código con la misma licencia.
+
+La música de los vídeos no entra en esta licencia: tiene la suya propia.
 
 <details>
 <summary><b>Música de los vídeos</b></summary>

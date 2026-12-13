@@ -1,0 +1,35 @@
+name: Algo no funciona
+description: Cuéntanos un fallo de la app
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Revisa que las capturas no enseñen datos personales. Si es un problema de seguridad, no pongas aquí los detalles.
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué pasa
+      description: Qué esperabas y qué ha ocurrido
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Cómo se repite
+      placeholder: |
+        1. Abro el calendario
+        2. Pulso...
+    validations:
+      required: true
+  - type: dropdown
+    id: donde
+    attributes:
+      label: Dónde lo usas
+      options: [Web en el ordenador, Web en el móvil, App de Windows, App de Android]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Navegador o sistema
+      placeholder: Chrome en Windows 11

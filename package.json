@@ -2,6 +2,13 @@
   "name": "studenthub",
   "private": true,
   "version": "0.0.8",
+  "description": "Calendario, tareas, apuntes y documentos en una sola app para web, Windows y Android",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://studenthub-design.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gekamil/StudentHub.git"
+  },
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
