@@ -14,3 +14,5 @@ tests
 .whatsapp_shared_calendars.json
 .whatsapp_synced_tasks.json
 promo
+
+/docs

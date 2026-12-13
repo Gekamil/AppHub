@@ -1,174 +1,216 @@
 <div align="center">
 
-# StudentHub (AppHub)
+<a href="https://studenthub-design.vercel.app">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/portada-oscuro.svg">
+    <img src="docs/media/portada-claro.svg" alt="StudentHub: calendario semanal en el ordenador y la app en el móvil" width="100%">
+  </picture>
+</a>
 
-**Centro de productividad multiplataforma con calendario inteligente, organizador cognitivo, copiloto IA, puente nativo con WhatsApp y sincronizacion en tiempo real.**
+<br><br>
 
-[![Live Demo](https://img.shields.io/badge/Web_App-Render_Live-0071E3?style=for-the-badge)](https://freestudentapphub.onrender.com/)
-[![Version](https://img.shields.io/badge/Version-0.0.8-10b981?style=for-the-badge)](./package.json)
-[![React](https://img.shields.io/badge/React-19-20232a?style=for-the-badge&logo=react&logoColor=61dafb)](https://react.dev/)
-[![Electron](https://img.shields.io/badge/Desktop-Windows_EXE-47848F?style=for-the-badge&logo=electron&logoColor=white)](./electron/main.cjs)
-[![Capacitor](https://img.shields.io/badge/Mobile-Android_APK-3880FF?style=for-the-badge&logo=capacitor&logoColor=white)](./android)
+[![Abrir la app](https://img.shields.io/badge/Abrir_la_app-18181b?style=for-the-badge&logo=googlechrome&logoColor=white)](https://studenthub-design.vercel.app)
+[![Windows](https://img.shields.io/badge/Windows-18181b?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yIDJoOS41djkuNUgyek0xMi41IDJIMjJ2OS41aC05LjV6TTIgMTIuNWg5LjVWMjJIMnpNMTIuNSAxMi41SDIyVjIyaC05LjV6Ii8+PC9zdmc+)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub-Setup.exe)
+[![Android](https://img.shields.io/badge/Android-18181b?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub.apk)
+
+[![Compilación](https://img.shields.io/github/actions/workflow/status/Gekamil/AppHub/build-apps.yml?branch=main&style=flat-square&label=compilaci%C3%B3n)](https://github.com/Gekamil/AppHub/actions/workflows/build-apps.yml)
+[![Último cambio](https://img.shields.io/github/last-commit/Gekamil/AppHub?style=flat-square&label=%C3%BAltimo%20cambio&color=52525b)](https://github.com/Gekamil/AppHub/commits/main)
+[![React 19](https://img.shields.io/badge/React-19-52525b?style=flat-square&logo=react&logoColor=white)](https://react.dev)
+[![Vite 8](https://img.shields.io/badge/Vite-8-52525b?style=flat-square&logo=vite&logoColor=white)](https://vite.dev)
+[![Firebase](https://img.shields.io/badge/Firebase-52525b?style=flat-square&logo=firebase&logoColor=white)](https://firebase.google.com)
+
+**[Funciones](#funciones)** &nbsp;&nbsp; **[Vídeos](#vídeos)** &nbsp;&nbsp; **[Descargas](#descargas)** &nbsp;&nbsp; **[Arquitectura](#arquitectura)** &nbsp;&nbsp; **[Desarrollo](#desarrollo)**
 
 </div>
 
----
+<br>
 
-## Que es StudentHub?
-
-**StudentHub** unifica en un unico espacio de trabajo todo lo que necesitas para dominar tu tiempo sin friccion entre **Web, Android y Windows**. Combina planificacion temporal avanzada, priorizacion automatica de tareas, personalizacion visual de alto rendimiento, noticias curadas por tus intereses y un **mayordomo conectado directamente a tu WhatsApp**.
+StudentHub junta el calendario, las tareas, los apuntes y los PDF en una sola app para web, Windows y Android. Escribes lo que tienes que hacer como lo dirías y la app le pone día, hora y asignatura. Si subes tus documentos, puedes preguntarles y cada respuesta te dice de qué página sale.
 
 > [!TIP]
-> Todo lo que creas en tu movil (eventos, tareas o roles personalizados) aparece al instante en tu ordenador y viceversa mediante **Server-Sent Events (SSE)** y **Cloud Firestore** con unificacion estricta por cuenta.
+> Puedes probarla sin registrarte: abre la [web](https://studenthub-design.vercel.app) y pulsa **Seguir sin cuenta**.
 
----
+## Funciones
 
-## Caracteristicas Principales
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/media/escribir.webp" alt="Se escribe «Examen de mates el viernes a las 10» y la tarea queda con fecha, hora y asignatura" width="230"><br><br>
+      <b>Escribe y queda en agenda</b><br>
+      <sub>«Examen de mates el viernes a las 10». La fecha, la hora y la asignatura se ponen solas.</sub><br><br>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/media/test.webp" alt="Se pide un test de unas páginas de un PDF y se responde con la página de origen" width="230"><br><br>
+      <b>Tests de tus PDF</b><br>
+      <sub>Elige las páginas y pide un test. Cada respuesta enseña la página de la que sale.</sub><br><br>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="docs/media/encajar.webp" alt="Las tareas sin hora se colocan en los huecos libres del día" width="230"><br><br>
+      <b>Encaja el día</b><br>
+      <sub>Las tareas sin hora se colocan en tus huecos libres, con descansos entre ellas.</sub><br><br>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/media/mapa.webp" alt="Mapa de nodos con asignaturas, apuntes y tareas conectadas" width="230"><br><br>
+      <b>Mapa de lo que estudias</b><br>
+      <sub>Asignaturas, apuntes, tareas y entregas, conectadas en un solo mapa.</sub><br><br>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/media/nota.webp" alt="Tabla de evaluaciones con la nota que falta para aprobar" width="230"><br><br>
+      <b>La nota que necesitas</b><br>
+      <sub>Apunta lo que llevas y te dice qué media te hace falta en lo que queda.</sub><br><br>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/media/tarjetas.webp" alt="Tarjetas de repaso creadas a partir de un documento" width="230"><br><br>
+      <b>Tarjetas de repaso</b><br>
+      <sub>Salen de tus documentos. Marca las que sabías y repasa las demás.</sub><br><br>
+    </td>
+  </tr>
+</table>
 
-### 1. Calendario & Agenda Multidispositivo (`/calendar`)
-- **Vistas adaptables**: Mes, Semana, Dia y cuadricula horaria de 24 horas bajo demanda.
-- **Modo Semana Lateral en Movil**: Tira rapida de los 7 dias en cabecera y tarjetas horizontales con *scroll-snap* tactil para ver toda la semana sin hacer scroll vertical, ademas de conmutador `Lateral / Lista`.
-- **Multi-calendario y feeds externos**: Importacion y sincronizacion automatica de calendarios **iCal / ICS** (Google Calendar, Apple Calendar, TeamUp, Campus Virtual).
-- **Calendarios compartidos en tiempo real**: Comparte cualquier calendario mediante un codigo unico para colaborar en vivo.
-- **Widgets laterales reordenables**: Reloj digital/analogico con agenda de hoy, mini calendario, gestor de calendarios, radar de proximas entregas y metricas de asignacion de tiempo.
+<details>
+<summary><b>Todo lo demás que hace</b></summary>
 
-### 2. Organizador de Tareas & Roles Compartidos (`/app`)
-- **Smart Task Ingestion**: Escribe en lenguaje natural y clasifica tareas por esfuerzo (`Low`, `Medium`, `High`), fecha, hora y contexto.
-- **Roles y Categorias en la Nube**: Crea roles propios con icono y color (`src/services/sharedRoles.js`) sincronizados en tiempo real entre el Organizador, el Calendario y todos tus dispositivos.
-- **Seguimiento automatico**: Deteccion de actividades finalizadas segun la hora actual con atenuado y tachado progresivo.
+<br>
 
-### 3. Copiloto IA & Briefing de Actualidad (`/ai-assistant` y `/news`)
-- **Asistente IA (`/ai-assistant`)**: Interfaz conversacional impulsada por **Groq** para crear eventos, reorganizar bloques de tiempo o consultar tu agenda del dia.
-- **Noticias Diarias (`/news`)**: Feed de actualidad con tarjetas interactivas tipo *swipe* para entrenar tus pesos de interes por categoria en local (`studenthub_news_preferences`), conectado tambien con el copiloto para responder titulares al momento.
+| | |
+|---|---|
+| **Calendario** | Vistas de día, semana y mes, eventos que se repiten y suscripción a calendarios `.ics` de Google, Outlook o tu universidad |
+| **Compartir** | Un código da acceso a un calendario, y quien lo tiene puede ver y cambiar sus eventos |
+| **Hub** | El asistente busca, crea, mueve y completa cosas de tu agenda cuando se lo pides |
+| **Documentos** | Preguntas, resúmenes, tests y tarjetas de un PDF entero o solo de unas páginas |
+| **Focus** | Temporizador para estudiar sin distracciones |
+| **Google Drive** | Guarda tus archivos en tu propio Drive, en la carpeta StudentHub |
+| **WhatsApp** | Crea tareas con un mensaje y recibe cada mañana lo que tienes ese día |
+| **Avisos** | Con cuenta, llegan aunque la app esté cerrada |
+| **Noticias** | Titulares del día según los temas que te interesan |
+| **Aspecto** | Modo claro y oscuro, y varios tipos de letra |
 
-### 4. Mayordomo de WhatsApp (`server/whatsapp-bridge.js`)
-- Vincula tu numero mediante codigo QR gracias a **@whiskeysockets/baileys**.
-- Envia mensajes de texto o **notas de voz** por WhatsApp: el servidor las transcribe y procesa con IA para agendar eventos, consultar tus pendientes o entregarte noticias del dia.
-- Resumen nocturno automatico con tu planificacion del dia siguiente.
+</details>
 
-### 5. Cuatro Sistemas de Diseno y Temas Visuales
-Cambia por completo la personalidad y tipografia de la aplicacion en caliente desde `src/services/appTheme.js`:
-1. **Clasica (Apple Cupertino)** — Inter, micro-interacciones suaves y geometria equilibrada.
-2. **Glassify Liquid Pro** — Cristal esmerilado translucido optimizado para GPU con brillo especular.
-3. **Rosa Pastel & Blanco** — Estetica luminosa y calida con tipografia Outfit / Fraunces.
-4. **Neo-Brutalista Industrial** — Trazos tecnicos a 0px de radio, Space Grotesk + Space Mono y modo tactico.
+## Vídeos
 
----
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/media/solo-la-pantalla.mp4"><img src="docs/media/solo-la-pantalla.webp" alt="Adelanto del vídeo «Solo la pantalla»" width="250"></a><br><br>
+      <b><a href="docs/media/solo-la-pantalla.mp4">Solo la pantalla</a></b><br>
+      <sub>La app en el trabajo, 24 s</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/media/la-bola.mp4"><img src="docs/media/la-bola.webp" alt="Adelanto del vídeo «La bola»" width="250"></a><br><br>
+      <b><a href="docs/media/la-bola.mp4">La bola</a></b><br>
+      <sub>Modo oscuro y repaso, 24 s</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/media/del-caos-al-orden.mp4"><img src="docs/media/del-caos-al-orden.webp" alt="Adelanto del vídeo «Del caos al orden»" width="250"></a><br><br>
+      <b><a href="docs/media/del-caos-al-orden.mp4">Del caos al orden</a></b><br>
+      <sub>Una semana de clase, 29 s</sub>
+    </td>
+  </tr>
+</table>
 
-## Ecosistema y Plataformas
+<div align="center"><sub>Pulsa un vídeo para verlo entero y con sonido. Los datos que aparecen son de ejemplo.</sub></div>
 
-| Plataforma | Tecnologia | Descripcion |
+## Descargas
+
+| Dónde | Cómo | |
 |---|---|---|
-| **Web App** | React 19 + Vite 8 + Tailwind CSS v4 | SPA con carga diferida resistente a fallos (`lazyWithRetry`) y recuperacion de sesion sin perdida de datos. |
-| **Escritorio (Windows)** | Electron 44 + `electron-updater` | Instalador NSIS nativo (`StudentHub`) con actualizacion automatica desde GitHub Releases. |
-| **Movil (Android)** | Capacitor 8 + Java Widgets | App nativa con **widgets de pantalla de inicio** (Planificacion Semanal, Mini Calendario y Boton de Voz IA) adaptados a modo claro/oscuro. |
-| **Backend & Sync Cloud** | Node.js ESM + Baileys + Firestore | Servidor unificado de sincronizacion multidispositivo (`/api/user/sync`, `/api/user/stream`), puente WhatsApp y proxy de assets. |
+| **Web** | Se abre en el navegador y se puede instalar como app | [Abrir](https://studenthub-design.vercel.app) |
+| **Windows** | Instalador para el escritorio | [AppHub-Setup.exe](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub-Setup.exe) |
+| **Android** | APK con widgets para la pantalla de inicio | [AppHub.apk](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub.apk) |
 
----
+Con cuenta, tus datos se sincronizan entre todos tus dispositivos.
 
-## Arquitectura del Repositorio
+## Arquitectura
+
+```mermaid
+flowchart LR
+  subgraph apps [Una sola app]
+    web[Web]
+    win[Windows<br/>Electron]
+    and[Android<br/>Capacitor]
+  end
+  apps --> fb[(Firebase<br/>cuentas y datos)]
+  apps --> api[Funciones en Vercel<br/>Drive, avisos, noticias, .ics]
+  apps --> srv[Servidor Node en Render<br/>IA y WhatsApp]
+  api --> drive[(Google Drive<br/>de cada persona)]
+  srv --> groq[Groq]
+  srv --> wa[WhatsApp]
+```
+
+<details>
+<summary><b>Carpetas del proyecto</b></summary>
+
+<br>
 
 ```text
 AppHub/
-├── src/
-│   ├── pages/                  # CalendarPage, AutoOrganizerPage, AIAssistantPage, NewsPage, LandingPage
-│   ├── components/             # Cabecera con indicador GPU, barras laterales, tarjetas y modales
-│   ├── layouts/                # AppShell con sincronizacion en tiempo real y gestion de estado global
-│   ├── services/               # firebase, sharedRoles, appTheme, aiOrganizer, newsService, baileysBridge
-│   └── utils/                  # lazyWithRetry y recuperacion dinamica de chunks
-├── server/
-│   └── whatsapp-bridge.js      # Servidor Node.js: Baileys WhatsApp, API IA, SSE Cloud Sync y proxy
-├── electron/                   # Proceso principal y preload para la app de Windows
-├── android/                    # Proyecto nativo Android (Capacitor + Widgets nativos Java/XML)
-├── tests/
-│   ├── e2e/                    # Suites end-to-end (72 tests R1-R6 + vista lateral y sync de roles)
-│   └── adversarial/            # Pruebas de estres, corrupcion de almacenamiento y deteccion de intencion
-└── package.json
+├── src/hub/      La app: interfaz, asistente, documentos, sincronización y sus pruebas
+├── api/          Funciones de Vercel: Drive, avisos, noticias y calendarios .ics
+├── server/       Servidor Node: IA y WhatsApp
+├── electron/     App de Windows
+├── android/      App de Android y sus widgets
+├── public/       Iconos y archivos estáticos
+└── docs/media/   Imágenes y vídeos de este README
 ```
 
----
+</details>
 
-## Instalacion y Desarrollo Local
+## Desarrollo
 
-### Requisitos previos
-- **Node.js 18+** (probado con Node 24)
-- **npm**
-- **Android Studio** (opcional, unicamente si deseas compilar la APK en local)
-
-### Puesta en marcha
-
-1. **Clonar el repositorio:**
-   ```bash
-   git clone https://github.com/Gekamil/AppHub.git
-   cd AppHub
-   ```
-
-2. **Instalar dependencias (frontend y servidor):**
-   ```bash
-   npm install
-   cd server && npm install && cd ..
-   ```
-
-3. **Configurar variables de entorno:**
-   ```bash
-   cp .env.example .env
-   ```
-   Ajusta tus claves (por ejemplo, `GROQ_API_KEY` para el asistente y el bot de WhatsApp).
-
-4. **Ejecutar en desarrollo:**
-   ```bash
-   # Frontend Web (Vite)
-   npm run dev
-
-   # Backend / Puente WhatsApp y SSE Cloud Sync
-   npm start
-   ```
-
-### Compilacion por plataforma
+Necesitas Node.js 22 o superior.
 
 ```bash
-# Build de produccion Web (genera dist/)
-npm run build
-
-# Sincronizar con Android (Capacitor)
-npm run cap:sync
-npm run cap:open
-
-# Empaquetar instalador de Windows (.exe)
-npm run electron:build
+git clone https://github.com/Gekamil/AppHub.git
+cd AppHub
+npm install
+cp .env.example .env
+npm run dev
 ```
 
----
+| Orden | Para qué |
+|---|---|
+| `npm run dev` | Abre la web en local |
+| `npm start` | Arranca el servidor de IA y WhatsApp |
+| `npm run build` | Compila la web en `dist/` |
+| `npm run cap:sync` | Pasa la web a la app de Android |
+| `npm run electron:build` | Crea el instalador de Windows |
+| `node --test src/hub/*.test.js` | Pasa las pruebas |
 
-## Variables de Entorno
+<details>
+<summary><b>Variables de entorno</b></summary>
 
-| Variable | Uso | Ambito |
+<br>
+
+| Variable | Para qué | Dónde |
 |---|---|---|
-| `PORT` | Puerto del servidor Node.js | Servidor / Render |
-| `GROQ_API_KEY` | Clave API de Groq para IA y transcripcion Whisper | Servidor |
-| `VITE_GROQ_API_KEY` | Clave opcional para consultas IA en cliente web | Frontend Vite |
-| `GITHUB_TOKEN` | Token para servir binarios desde GitHub Releases privados (opcional) | Servidor |
+| `GROQ_API_KEY` | Asistente y transcripción de voz | Servidor |
+| `PORT` | Puerto del servidor, 5005 por defecto | Servidor |
+| `VITE_GROQ_API_KEY` | Opcional: usar la IA en local sin el servidor | Web en local |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Conexión con Google Drive | Vercel |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Avisos con la app cerrada | Vercel |
 
----
+</details>
 
-## Calidad y Pruebas Automatizadas
+> [!WARNING]
+> Lo que empieza por `VITE_` acaba dentro de la web y cualquiera puede leerlo. No pongas ahí una clave en producción.
 
-El proyecto incluye baterias de pruebas automatizadas con `node:test` que cubren recuperacion de chunks, rendimiento, gestos de noticias, bot de WhatsApp y sincronizacion de roles:
+<details>
+<summary><b>Música de los vídeos</b></summary>
 
-```bash
-# Suite E2E completa (72 pruebas, Tiers 1-4)
-node tests/e2e/run_r2_tests.mjs
+<br>
 
-# Suite de estres adversarial (29 pruebas)
-node tests/adversarial/run_r2_stress.mjs
+- *Deeper* y *Up And Down*, de [LiQWYD](https://www.liqwydmusic.com)
+- *Dance Moves*, de Peyruis (velocidad ajustada)
 
-# Pruebas de vista semanal lateral y sincronizacion de roles
-node --test tests/e2e/mobile_week_and_roles_sync.test.mjs
-```
+Las tres vienen de [free-stock-music.com](https://www.free-stock-music.com), están recortadas y tienen licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.es).
 
----
+</details>
 
-## Despliegue
+<br>
 
-- **Backend & Web unificados (Render)**: Build con `npm install` (ejecuta `postinstall -> vite build`) y arranque con `node server/whatsapp-bridge.js`.
-- **Frontend estatico**: Desplegable directamente desde `dist/` en Vercel, Firebase Hosting o Netlify.
+<div align="center">
+  <a href="https://studenthub-design.vercel.app"><b>Abrir StudentHub</b></a>
+</div>
