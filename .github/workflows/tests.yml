@@ -18,5 +18,5 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: node --test src/hub/*.test.js
+      - run: node --test src/hub/*.test.js server/*.test.js
       - run: npm run build

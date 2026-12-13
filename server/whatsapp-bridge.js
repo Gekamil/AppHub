@@ -21,6 +21,7 @@ import https from 'https'
 import crypto from 'crypto'
 import { verifyIdToken } from './id-token.js'
 import { FALLBACK_NEWS, generateDailyNews, CATEGORY_METADATA } from '../src/services/newsService.js'
+import { aiRoutes } from './ai-routes.js'
 
 let liveNewsCache = null
 let lastLiveNewsFetch = 0
@@ -642,7 +643,6 @@ export async function clearAuthFromFirestore() {
 }
 
 const GROQ_API_KEY = process.env.GROQ_API_KEY || ''
-const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 const GROQ_AUDIO_ENDPOINT = 'https://api.groq.com/openai/v1/audio/transcriptions'
 const AI_MODEL = 'openai/gpt-oss-120b'
 const WHISPER_MODEL = 'whisper-large-v3-turbo'
@@ -1229,28 +1229,28 @@ export function applyBridgeActions(actions, source = 'whatsapp') {
   return modified
 }
 
-// Llamada resiliente a Groq con failover automático de modelos ante 429
+// Pregunta a la IA y, si un modelo no tiene cupo o falla, pasa al siguiente (ai-routes.js)
 async function callGroqWithFallback(payload, strong = false) {
-  // cada modelo tiene su propio cupo por minuto
-  const models = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'].slice(0, strong ? 3 : 5) // los dos pequeños cambian nombres y datos al resumir
   let lastError = null, wait = Infinity
 
-  for (const model of models) {
+  for (const { url, key, model, ms, extra } of aiRoutes(payload, strong)) {
     try {
-      const res = await fetch(GROQ_ENDPOINT, {
+      const res = await fetch(url, {
+        ...(ms ? { signal: AbortSignal.timeout(ms) } : {}),
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${GROQ_API_KEY}`,
+          'Authorization': `Bearer ${key}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           ...payload,
+          ...extra,
           model,
         }),
       })
 
       if (res.status === 429) {
-        console.warn(`[Baileys Groq]: 429 Rate limit en ${model}, reintentando con fallback...`)
+        console.warn(`[IA]: sin cupo en ${model}, reintentando con fallback...`)
         wait = Math.min(wait, parseFloat(res.headers.get('retry-after')) || 20)
         continue
       }
@@ -1282,20 +1282,21 @@ async function callGroqWithFallback(payload, strong = false) {
             return { choices: [{ message: { content: JSON.stringify({ reply: raw, actions }) } }], model }
           }
         } catch (recErr) {}
-        throw Object.assign(new Error(`Groq error (${res.status}): ${errBody}`), { status: res.status })
+        throw Object.assign(new Error(`IA error (${res.status}): ${errBody}`), { status: res.status })
       }
 
       const result = await res.json()
+      if (!result.choices?.length) throw new Error('Respuesta vacía')
       result.model = model
       return result
     } catch (e) {
-      lastError = e
-      console.warn(`[Groq] ${model}:`, String(e.message).slice(0, 300))
+      if (lastError?.status !== 413) lastError = e
+      console.warn(`[IA] ${model}:`, String(e.message).slice(0, 300))
     }
   }
 
   if (wait < Infinity) throw Object.assign(new Error('Cupo por minuto agotado'), { wait: Math.ceil(wait) })
-  throw lastError || new Error('Todos los modelos Groq fallaron')
+  throw lastError || new Error('Todas las IA han fallado')
 }
 
 // Procesar mensaje en lenguaje natural con Groq AI

@@ -182,7 +182,7 @@ npm run dev
 | `npm run build` | Compila la web en `dist/` |
 | `npm run cap:sync` | Pasa la web a la app de Android |
 | `npm run electron:build` | Crea el instalador de Windows |
-| `node --test src/hub/*.test.js` | Pasa las pruebas |
+| `node --test src/hub/*.test.js server/*.test.js` | Pasa las pruebas |
 
 <details>
 <summary><b>Variables de entorno</b></summary>
@@ -192,6 +192,7 @@ npm run dev
 | Variable | Para qué | Dónde |
 |---|---|---|
 | `GROQ_API_KEY` | Asistente y transcripción de voz | Servidor |
+| `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY` | Opcional: más IA gratuita cuando Groq se queda sin cupo | Servidor |
 | `PORT` | Puerto del servidor, 5005 por defecto | Servidor |
 | `VITE_GROQ_API_KEY` | Opcional: usar la IA en local sin el servidor | Web en local |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Conexión con Google Drive | Vercel |

@@ -17,7 +17,7 @@ No pongas datos personales en las capturas. Los problemas de seguridad tienen su
 5. Pasa las pruebas y compila:
 
    ```bash
-   node --test src/hub/*.test.js
+   node --test src/hub/*.test.js server/*.test.js
    npm run build
    ```
 
