@@ -4,11 +4,14 @@ const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-
 const letters = (s) => (s.match(/\p{L}/gu) || []).length
 const NUMBERED = /^(\d+(\.\d+)+\.?\s+\p{Lu}|(tema|cap[ií]tulo|unidad|bloque|lecci[oó]n|parte|anexo)\s+(\d+|[ivx]+)\b)/iu
 
+// los PDF hechos con LaTeX sueltan las tildes: «estad´ıstica» → «estadística»
+const MARK = { '´': '\u0301', '`': '\u0300', '¨': '\u0308', '˜': '\u0303', 'ˆ': '\u0302', '¸': '\u0327' }
+export const accents = (s) => s.replace(/([´`¨˜ˆ¸]) ?([a-zı])/gi, (m, a, c) => { const r = ((c === 'ı' ? 'i' : c) + MARK[a]).normalize('NFC'); return r.length === 1 ? r : m })
 // trozos de texto que da pdf.js → líneas con su tamaño de letra
 export function linesOf(items) {
   const out = []
   let cur = null, y = null
-  const end = () => { if (cur && cur.s.trim()) out.push({ s: cur.s.replace(/\s+/g, ' ').trim(), h: cur.h }); cur = null }
+  const end = () => { if (cur && cur.s.trim()) out.push({ s: accents(cur.s.replace(/\s+/g, ' ').trim()), h: cur.h }); cur = null }
   for (const it of items) {
     if (it.str == null) continue
     const h = Math.round(Math.hypot(it.transform[2], it.transform[3]) * 2) / 2, ny = it.transform[5]
@@ -39,10 +42,33 @@ export function pagesOf(raw) {
     return out.map((l) => (l.head ? '# ' : '') + l.s).join('\n')
   })
 }
+// El número impreso en la hoja no siempre es su posición en el PDF (portada, índice, temas que siguen la cuenta de otro).
+// Devuelve los tramos [[desde qué página, posición menos número impreso]], o [] si coinciden o no está claro.
+export function numbersOf(raw) {
+  const C = raw.map((ls, i) => new Set([...ls.slice(0, 2), ...ls.slice(-2)].flatMap((l) => [...l.s.matchAll(/(?<![\d.,])\d{1,4}(?![\d.,])/g)].map((m) => i + 1 - m[0])))), n = raw.length, got = [], size = new Map()
+  for (let i = 0; i < n; i++) {
+    let best = null, top = 2
+    for (const s of C[i]) { let k = 0; for (let j = Math.max(0, i - 4); j <= Math.min(n - 1, i + 4); j++) if (C[j].has(s)) k++; if (k > top || (k === top && best != null && s === got[i - 1])) { best = s; top = k } }
+    got.push(best); if (best != null) size.set(best, (size.get(best) || 0) + 1)
+  }
+  const ok = got.map((s) => (s != null && size.get(s) >= 5 ? s : null)), out = []
+  if (ok.filter((s) => s != null).length < n / 2) return []
+  ok.forEach((s, i) => { if (s != null && s !== out.at(-1)?.[1]) out.push([out.length ? i + 1 : 1, s]) })
+  // si la cuenta vuelve a empezar (varios temas en un PDF), un número no dice qué página es
+  return out.every(([, s]) => !s) || out.some(([, s], i) => i && s - out[i - 1][1] > 5) ? [] : out
+}
+// posición → lo que pone en la hoja; las de antes de la 1 (portada, índice) se dicen por su posición
+const printed = (N, p) => p - (N?.findLast(([a]) => a <= p)?.[1] || 0)
+export const pageNo = (N, p) => { const x = printed(N, p); return x > 0 ? x : `${p} del PDF` }
+// las páginas que se piden → posiciones. Manda el número impreso; si ninguna hoja lo lleva, la posición
+export function pagesAt(N, [a, b], n) {
+  if (N?.length) for (let p = 1; p <= n; p++) if (printed(N, p) >= a && printed(N, p) <= b) { let q = p; while (q < n && printed(N, q + 1) >= a && printed(N, q + 1) <= b) q++; return [p, q] }
+  return [a, Math.min(b, Math.max(n, a))]
+}
 // Dónde está una frase dentro de un texto, sin contar espacios, guiones, tildes ni signos: [desde, hasta] o null.
 // Si la IA no la copia entera tal cual, vale el trozo más largo del principio o del final (al menos el 60 %).
 export function findQuote(raw, q) {
-  const sq = (s) => { let t = '', at = []; for (let i = 0; i < s.length; i++) for (const c of s[i].normalize('NFKD').toLowerCase()) if (/[\p{L}\p{N}]/u.test(c)) { t += c; at.push(i) } return [t, at] }
+  const sq = (s) => { let t = '', at = []; for (let i = 0; i < s.length; i++) for (const c of s[i].normalize('NFKD').toLowerCase().replace('ı', 'i')) if (/[\p{L}\p{N}]/u.test(c)) { t += c; at.push(i) } return [t, at] }
   const [T, at] = sq(raw), W = String(q).split(/\s+/).map((w) => sq(w)[0]).filter(Boolean), hit = (s) => { const i = s.length > 3 ? T.indexOf(s) : -1; return i < 0 ? null : [at[i], at[i + s.length - 1] + 1] }
   for (let n = W.length; n >= Math.max(1, Math.ceil(W.length * 0.6)); n--) { const r = hit(W.slice(0, n).join('')) || hit(W.slice(-n).join('')); if (r) return r }
   return null
@@ -80,7 +106,7 @@ export function chunks(doc, max = 900) {
       if (m) { if (cur && cur.t.length > max / 3) end(); s = m[1] }
       for (let x = m ? m[1] : l; x.trim(); x = x.slice(max)) {
         if (cur && cur.t.length + x.length > max) end()
-        cur = cur || { n: doc.n, ref: doc.ref, p: doc.plain ? 0 : i + 1, s, t: '' }
+        cur = cur || { n: doc.n, ref: doc.ref, p: doc.plain ? 0 : i + 1, l: doc.plain ? 0 : pageNo(doc.pg, i + 1), s, t: '' }
         cur.t += (cur.t ? '\n' : '') + x.slice(0, max)
       }
     }
@@ -121,7 +147,7 @@ export function pageRange(a = {}, q = '') {
   x = Math.max(1, x); y = y < 1 ? Infinity : y
   return x > y ? [y, x] : [x, y]
 }
-export const rangeName = ([a, b]) => (a === b ? `p. ${a}` : b === Infinity ? `desde la p. ${a}` : `p. ${a} a ${b}`)
+export const rangeName = ([a, b]) => (a === b ? `p. ${a}` : `p. ${a} a ${b}`)
 // n grupos de fragmentos repartidos por todo el temario, para que el test no pregunte solo por el principio
 export function spread(C, n, max = 5000) {
   const groups = Array.from({ length: n }, () => [])

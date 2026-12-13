@@ -1756,6 +1756,7 @@ html .host .next.free small{color:var(--onv)}
 @container (min-width:900px){.ov.quiz .panel{width:680px;height:680px}.qz-top{padding:14px 18px}}
 /* chat al lado del PDF y marcas */
 .dv-p{position:relative}
+.dv-n{position:sticky;bottom:6px;z-index:3;width:max-content;max-width:100%;margin:-40px auto 0;padding:6px 12px;border-radius:99px;background:rgba(24,24,27,.82);color:#fff;font:12.5px/1.3 var(--hub-font,Lexend),sans-serif;pointer-events:none}.dv-n:empty{display:none}
 .mk{position:absolute;padding:0;border:none;border-radius:2px;mix-blend-mode:multiply;cursor:pointer;--m:#ffe566;background:var(--m);animation:mkin .5s var(--out) both;transform-origin:left}
 .mk.verde,.mk-d.verde{--m:#b4efb0}.mk.azul,.mk-d.azul{--m:#b3dcff}.mk.rosa,.mk-d.rosa{--m:#ffc4dd}
 .mk.hot{animation:mkhot 1.1s ease-in-out 2}

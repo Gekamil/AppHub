@@ -1,7 +1,7 @@
 // Lo que el chat pide fuera de la app: la IA, la voz y leer los archivos adjuntos.
 import { RENDER_BACKEND_URL } from '../services/baileysBridge'
 import { fileURL, blobOf, heavy, side, setSide, cloudSide } from './files'
-import { linesOf, pagesOf, sections, strange } from './docs'
+import { linesOf, pagesOf, sections, strange, numbersOf, pagesAt } from './docs'
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
 async function post(path, init, signal, ms) {
@@ -124,16 +124,20 @@ export async function thumb(f, user) {
 export async function readPdf(f, user, { signal, onWait, onStep, scan = 0, only, range } = {}) {
   let d = await side(f.id, 't')
   if (!d && (d = await cloudSide(f.id, user))) await setSide(f.id, 't', d)
-  if (d && !d.scan.length) return d
-  const left = () => (range ? d.scan.filter((i) => i >= range[0] && i <= range[1]) : d.scan)
+  const has = (i) => { const [a, b] = pagesAt(d.num, range, d.n); return i >= a && i <= b }, left = () => (range ? d.scan.filter(has) : d.scan)
+  // lo leído con una versión anterior no trae los números de página ni las tildes: se lee otra vez, sin perder lo escaneado
+  const old = d && !d.num ? d : null; if (old) d = null
+  if (d?.num.length) f.pg = d.num
   if (d && (!scan || !left().length)) return d
-  const u = await fileURL(f, user); if (!u) return d || null
+  const u = await fileURL(f, user); if (!u) return d || old
   const doc = await openPdf(u)
   try {
     if (!d) {
       const raw = []
       for (let i = 1; i <= doc.numPages; i++) raw.push(linesOf((await (await doc.getPage(i)).getTextContent()).items))
-      d = { n: doc.numPages, pages: pagesOf(raw), scan: raw.flatMap((l, i) => (l.reduce((s, x) => s + x.s.length, 0) < 25 ? [i + 1] : [])) }
+      d = { n: doc.numPages, num: numbersOf(raw), pages: pagesOf(raw), scan: raw.flatMap((l, i) => (l.reduce((s, x) => s + x.s.length, 0) < 25 ? [i + 1] : [])) }
+      if (old) { const seen = d.scan.filter((i) => !old.scan.includes(i)); seen.forEach((i) => { d.pages[i - 1] = old.pages[i - 1] }); d.scan = d.scan.filter((i) => !seen.includes(i)) }
+      if (d.num.length) f.pg = d.num
       await setSide(f.id, 't', d)
     }
     const todo = only ? d.scan.filter((i) => i === only) : left().slice(0, scan)
@@ -164,8 +168,8 @@ export async function textFor(f, user, signal, onWait, { scan = 8, onStep, range
   try {
     if (isPdf(f)) {
       let d = await readPdf(f, user, { signal, onWait, onStep, scan, range }); if (!d) return p
-      if (range) { const has = (i) => i >= range[0] && i <= range[1]; d = { ...d, pages: d.pages.map((t, i) => (has(i + 1) ? t : '')), scan: d.scan.filter(has) } }
-      return { t: d.pages.filter(Boolean).join('\n\n').trim(), pages: d.pages, n: d.n, part: d.scan.length ? `todo menos ${d.scan.length} de sus ${d.n} páginas, que están escaneadas y aún no se han leído` : '' }
+      if (range) { range = pagesAt(d.num, range, d.n); const has = (i) => i >= range[0] && i <= range[1]; d = { ...d, pages: d.pages.map((t, i) => (has(i + 1) ? t : '')), scan: d.scan.filter(has) } }
+      return { t: d.pages.filter(Boolean).join('\n\n').trim(), pages: d.pages, n: d.n, pg: d.num, range, part: d.scan.length ? `todo menos ${d.scan.length} de sus ${d.n} páginas, que están escaneadas y aún no se han leído` : '' }
     }
     const u = await fileURL(f, user)
     if (/^image\/(?!svg)/.test(f.t) && (f.x || u)) { f.x = f.x || await see(await photo(u), signal, onWait); p.t = f.x }

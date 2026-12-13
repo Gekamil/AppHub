@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof, joinRects, pageRange, rangeName } from './docs.js'
+import { linesOf, pagesOf, sections, chunks, rank, spread, readQuiz, covers, honest, docIn, strange, findQuote, quoteIn, proof, joinRects, pageRange, rangeName, numbersOf, pageNo, pagesAt, accents } from './docs.js'
 
 const it = (str, h, y, hasEOL = true) => ({ str, transform: [h, 0, 0, h, 0, y], hasEOL })
 const page = (t, n, ...body) => linesOf([it('Biología 2º', 8, 800), it(t, 18, 760), ...body.map((b, i) => it(b, 11, 700 - i * 14)), it('Página ' + n, 8, 20)])
@@ -60,3 +60,12 @@ test('entiende qué páginas se piden', () => {
   assert.deepEqual(pageRange({ desde_pagina: 9, hasta_pagina: 4 }, 'páginas 1 a 2'), [4, 9]); assert.deepEqual(pageRange({ desde_pagina: 300 }), [300, Infinity]); assert.deepEqual(pageRange({ hasta_pagina: 12 }), [1, 12])
   assert.equal(rangeName([3, 3]), 'p. 3')
 })
+test('manda el número impreso en la hoja cuando no es la posición en el PDF', () => {
+  const pg = (n) => [{ s: 'Cabecera', h: 10 }, { s: 'texto', h: 10 }, { s: 'más texto 12,5', h: 10 }, ...(n ? [{ s: String(n), h: 10 }] : [])], book = [...Array(12)].map(() => pg()).concat([...Array(60)].map((_, i) => pg(i % 7 === 3 ? 0 : i + 1))), N = numbersOf(book)
+  assert.deepEqual(N, [[1, 12]]); assert.equal(pageNo(N, 42), 30); assert.equal(pageNo(N, 3), '3 del PDF'); assert.deepEqual(pagesAt(N, [30, 40], 72), [42, 52]); assert.deepEqual(pagesAt(N, [50, 90], 72), [62, 72])
+  assert.deepEqual(numbersOf([...Array(40)].map((_, i) => pg(i + 1))), []); assert.deepEqual(numbersOf([...Array(40)].map(() => pg())), [])
+  assert.deepEqual(numbersOf([...Array(60)].map((_, i) => pg(i % 30 + 1))), [])
+  const follow = numbersOf([...Array(33)].map((_, i) => pg(i + 117))); assert.deepEqual(pagesAt(follow, [120, 125], 33), [4, 9]); assert.deepEqual(pagesAt(follow, [5, 10], 33), [5, 10])
+  assert.deepEqual(pagesAt([], [390, 460], 400), [390, 400]); assert.equal(pagesAt([], [500, 520], 400)[0], 500); assert.deepEqual(pagesAt(undefined, [3, Infinity], 9), [3, 9])
+})
+test('junta las tildes sueltas de los PDF de LaTeX', () => assert.equal(accents('´Indice de estad´ıstica, a˜no y n´umero 4’5'), 'Índice de estadística, año y número 4’5'))
