@@ -229,7 +229,9 @@ html.dark .li-bg{color:#111}
 .tile.short b{-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}
 .tile.task{background:var(--s);border:1.5px solid var(--b);color:var(--on)}
 html.dark .tile.task{background:var(--c1)}
-.tile.task b:before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--t);margin-right:5px;vertical-align:0}
+.tile .ck,.blk .ck{display:inline-grid;position:relative;width:14px;height:14px;border-width:1.5px;margin-right:6px;vertical-align:-2px}.tile .ck svg,.blk .ck svg{width:9px;height:9px}
+.tile .ck::after,.blk .ck::after{content:'';position:absolute;inset:-9px -7px -9px -10px}
+.blk .ck{width:18px;height:18px}.blk .ck svg{width:11px;height:11px}
 .tile.task.done b{text-decoration:line-through;opacity:.6}
 .wnow{position:absolute;left:-2px;right:-2px;height:2px;background:var(--p);z-index:2;pointer-events:none}
 .wnow:before{content:'';position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--p)}
@@ -498,7 +500,7 @@ html.dark .hubpill{background:color-mix(in srgb,var(--p) 14%,var(--c1))}
 .det-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .det-row svg{color:var(--onv)}.det-row.lnk{color:var(--p)}.det-row.lnk svg{color:var(--p)}
 .det-acts{display:flex;gap:10px;margin:16px 0 10px}
-.det-acts>*{flex:1;text-decoration:none}
+.det-acts>*{flex:1;min-width:0;text-decoration:none}
 .det-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .det-grid button{height:66px;border:none;border-radius:16px;background:var(--c1);color:var(--on);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:12px;transition:background .2s,transform .2s var(--sp)}
 .det-grid button:hover{background:var(--c2)}.det-grid button:active{transform:scale(.95)}
@@ -1791,3 +1793,5 @@ html .host .next.free small{color:var(--onv)}
 .msg.me:has(q){display:block}
 /* estado de subida de un archivo; vacío cuando ya está guardado */
 .up{display:block;color:var(--onv)}.up:empty{display:none}
+/* tres botones en una fila de móvil */
+@media(max-width:480px){.det-acts:has(>:nth-child(3))>*{flex:1 1 auto;padding:0 8px!important;gap:6px;font-size:14px!important}}
