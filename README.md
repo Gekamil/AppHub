@@ -9,9 +9,9 @@
 
 <br><br>
 
-[![Abrir la app](https://img.shields.io/badge/Abrir_la_app-18181b?style=for-the-badge&logo=googlechrome&logoColor=white)](https://studenthub-design.vercel.app)
-[![Windows](https://img.shields.io/badge/Windows-18181b?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yIDJoOS41djkuNUgyek0xMi41IDJIMjJ2OS41aC05LjV6TTIgMTIuNWg5LjVWMjJIMnpNMTIuNSAxMi41SDIyVjIyaC05LjV6Ii8+PC9zdmc+)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub-Setup.exe)
-[![Android](https://img.shields.io/badge/Android-18181b?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub.apk)
+[![Abrir la app](https://img.shields.io/badge/Abrir_la_app-3f3f46?style=for-the-badge&logo=googlechrome&logoColor=white)](https://studenthub-design.vercel.app)
+[![Windows](https://img.shields.io/badge/Windows-3f3f46?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0yIDJoOS41djkuNUgyek0xMi41IDJIMjJ2OS41aC05LjV6TTIgMTIuNWg5LjVWMjJIMnpNMTIuNSAxMi41SDIyVjIyaC05LjV6Ii8+PC9zdmc+)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub-Setup.exe)
+[![Android](https://img.shields.io/badge/Android-3f3f46?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Gekamil/AppHub/releases/latest/download/AppHub.apk)
 
 [![Compilación](https://img.shields.io/github/actions/workflow/status/Gekamil/AppHub/build-apps.yml?branch=main&style=flat-square&label=compilaci%C3%B3n)](https://github.com/Gekamil/AppHub/actions/workflows/build-apps.yml)
 [![Último cambio](https://img.shields.io/github/last-commit/Gekamil/AppHub?style=flat-square&label=%C3%BAltimo%20cambio&color=52525b)](https://github.com/Gekamil/AppHub/commits/main)
@@ -94,18 +94,18 @@ StudentHub junta el calendario, las tareas, los apuntes y los PDF en una sola ap
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/media/solo-la-pantalla.mp4"><img src="docs/media/solo-la-pantalla.webp" alt="Adelanto del vídeo «Solo la pantalla»" width="250"></a><br><br>
-      <b><a href="docs/media/solo-la-pantalla.mp4">Solo la pantalla</a></b><br>
+      <a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/solo-la-pantalla.mp4"><img src="docs/media/solo-la-pantalla.webp" alt="Adelanto del vídeo «Solo la pantalla»" width="250"></a><br><br>
+      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/solo-la-pantalla.mp4">Solo la pantalla</a></b><br>
       <sub>La app en el trabajo, 24 s</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/media/la-bola.mp4"><img src="docs/media/la-bola.webp" alt="Adelanto del vídeo «La bola»" width="250"></a><br><br>
-      <b><a href="docs/media/la-bola.mp4">La bola</a></b><br>
+      <a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/la-bola.mp4"><img src="docs/media/la-bola.webp" alt="Adelanto del vídeo «La bola»" width="250"></a><br><br>
+      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/la-bola.mp4">La bola</a></b><br>
       <sub>Modo oscuro y repaso, 24 s</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/media/del-caos-al-orden.mp4"><img src="docs/media/del-caos-al-orden.webp" alt="Adelanto del vídeo «Del caos al orden»" width="250"></a><br><br>
-      <b><a href="docs/media/del-caos-al-orden.mp4">Del caos al orden</a></b><br>
+      <a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/del-caos-al-orden.mp4"><img src="docs/media/del-caos-al-orden.webp" alt="Adelanto del vídeo «Del caos al orden»" width="250"></a><br><br>
+      <b><a href="https://cdn.jsdelivr.net/gh/Gekamil/AppHub@main/docs/media/del-caos-al-orden.mp4">Del caos al orden</a></b><br>
       <sub>Una semana de clase, 29 s</sub>
     </td>
   </tr>
@@ -138,6 +138,9 @@ flowchart LR
   api --> drive[(Google Drive<br/>de cada persona)]
   srv --> groq[Groq]
   srv --> wa[WhatsApp]
+  classDef default fill:#27272a,stroke:#71717a,color:#fafafa
+  style apps fill:none,stroke:#71717a
+  linkStyle default stroke:#8b8b95,stroke-width:1.5px
 ```
 
 <details>
