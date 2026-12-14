@@ -102,6 +102,25 @@ async function trim() {
   for (const [id, size, d] of all) { if (sum <= KEEP) return; if (d && knownInDrive(id)) { await run('readwrite', (s) => s.delete(id)); sum -= size } }
 }
 
+// Documentos de un área compartida: una copia en la nube del código, para que los abra quien lo tiene
+const SHF = 'hub_files_shared', tried = new Set()
+export const sharedCodes = new Set()
+export async function shareFiles(code, files, user) {
+  sharedCodes.add(code)
+  const key = (f) => code + '/' + f.id
+  for (const f of files) {
+    const done = JSON.parse(localStorage.getItem(SHF) || '[]')
+    if (done.includes(key(f)) || tried.has(key(f)) || f.s > CLOUD_MAX) continue
+    tried.add(key(f))
+    try {
+      const b = blobs.get(await fileURL(f, user))
+      if (!b || b.size > CLOUD_MAX) continue
+      await putFile(code, f.id, new Uint8Array(await b.arrayBuffer()), b.type)
+      localStorage.setItem(SHF, JSON.stringify([...done, key(f)]))
+    } catch (e) { console.warn('[archivo compartido]', e) }
+  }
+}
+
 // Lo que se saca de un archivo (miniatura, texto leído) se guarda a su lado. El texto de las páginas escaneadas cuesta
 // minutos de IA, así que ese sí va a la nube; lo demás se vuelve a sacar en cada dispositivo.
 export const side = (id, k) => run('readonly', (s) => s.get(id + '~' + k)).then((r) => r?.v, () => null)
@@ -127,6 +146,7 @@ export function fileURL(f, user) {
       let b = driveState() === 'on' ? await getDrive(f.id).catch(() => null) : null
       d = !!b
       b = b || await getFile(user, f.id).catch(() => null)
+      for (const c of sharedCodes) b = b || await getFile(c, f.id).catch(() => null)
       if (b) { blob = new Blob([b], { type: f.t }); run('readwrite', (s) => s.put({ id: f.id, blob, up: true, d, n: f.n })).then(trim).catch(() => {}) }
     }
     if (blob) { const u = URL.createObjectURL(blob); urls.set(f.id, u); blobs.set(u, blob) }

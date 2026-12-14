@@ -53,7 +53,8 @@ const NO_NET = 'No hay conexión con el servicio de cuentas. Comprueba internet 
 const accountRef = (email) => doc(db, 'shared_calendars', getAccountDocId(email))
 // fotos y archivos de los apuntes: un documento por trozo, en la cuenta de su dueño
 const PART = 900 * 1024
-const filesOf = (user) => collection(accountRef(user.email), 'files')
+// con un código en vez de un usuario, los archivos de un área compartida
+const filesOf = (user) => typeof user === 'string' ? collection(db, 'shared_calendars', user, 'files') : collection(accountRef(user.email), 'files')
 export async function putFile(user, id, bytes, type) {
   const n = Math.max(1, Math.ceil(bytes.length / PART))
   // el primero va el último: si existe, están todos

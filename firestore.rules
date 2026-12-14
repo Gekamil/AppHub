@@ -40,8 +40,8 @@ service cloud.firestore {
 
       // fotos y archivos de los apuntes
       match /files/{file} {
-        allow read, write: if request.auth != null
-          && get(/databases/$(database)/documents/shared_calendars/$(id)).data.ownerUid == request.auth.uid;
+        allow read, write: if request.auth != null && (isShared(id) // documentos de un área compartida: los ve quien tiene el código
+          || get(/databases/$(database)/documents/shared_calendars/$(id)).data.ownerUid == request.auth.uid);
       }
     }
   }

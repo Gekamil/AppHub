@@ -8,6 +8,8 @@ import {
 import { flatten, unflatten, stamp, merge, stable } from './merge'
 import { pad, K, FK } from './dates'
 import { put } from './pack'
+import { areaOfCal, notesFlat, flatNotes, readNotes, splitMeta, takeNotes } from './shared'
+import { shareFiles } from './files'
 
 /* ---------- fechas ---------- */
 export { pad, K, FK }
@@ -71,7 +73,7 @@ const roleToOld = (r) => ({ ...(r._src || {}), id: r.id, name: r._src?.name || r
 /* ---------- calendarios ---------- */
 const calFromOld = (c) => ({
   id: String(c.id), n: c.name || 'Calendario', h: HUES[c.hue] ? c.hue : hexToHue(c.color),
-  ty: c.hubType || (c.syncUrl ? 'sub' : c.joinedCode ? 'shared' : 'own'), url: c.syncUrl || '', code: c.shareCode || c.joinedCode || '',
+  ty: c.hubType || (c.syncUrl ? 'sub' : c.joinedCode ? 'shared' : 'own'), url: c.syncUrl || '', code: /^HUB-CAL-/.test(c.shareCode || '') ? c.shareCode : c.joinedCode || '', // los códigos con otro formato nunca llegaron a la nube
   edit: !!c.canEdit, skip: Array.isArray(c.skipCats) ? c.skipCats : [], synced: c.hubSynced || 0, role: c.oneRole || '', _src: c,
 })
 const calToOld = (c) => ({ ...(c._src || {}), id: c.id, name: c.n, color: HUES[c.h]?.[6] || '#3b82f6', hue: c.h, hubType: c.ty, syncUrl: c.ty === 'sub' ? c.url : '', shareCode: c.ty === 'own' ? c.code : c._src?.shareCode || '', joinedCode: c.ty === 'shared' ? c.code : '', canEdit: !!c.edit, skipCats: c.skip || [], hubSynced: c.synced || 0, oneRole: c.role || '' })
@@ -185,7 +187,7 @@ export function persist(S, user) {
   saveLocal(S, user)
   if (isGuestUser(user)) return
   unsent = true
-  S.cals.filter((c) => c.ty !== 'sub' && c.code).forEach((c) => { clearTimeout(sharedT[c.code]); sharedT[c.code] = setTimeout(() => publishShared(S, c), 900) })
+  S.cals.filter((c) => c.ty !== 'sub' && c.code).forEach((c) => { clearTimeout(sharedT[c.code]); sharedT[c.code] = setTimeout(() => { publishShared(S, c); const a = areaOfCal(S.areas, c); if (a) shareFiles(c.code, [...(a.notes || []), ...(a.notes || []).flatMap((n) => n.items || [])].flatMap((n) => n.files || []), user) }, 900) })
   schedule()
 }
 const schedule = (ms = 700) => { if (!live) return; clearTimeout(timer); timer = setTimeout(push, ms) }
@@ -289,23 +291,26 @@ const sharedT = {}
 const sharedFlat = (S, c) => new Map(S.items.filter((x) => String(x.cal) === c.id).map((x) => ['t:' + x.id, { ...toOld(x), calendarId: c.code }]))
 const remoteFlat = (d) => new Map((d?.events || []).filter((t) => t && t.id != null).map((t) => ['t:' + t.id, { ...toOld(fromOld(t)), calendarId: d.shareCode }]))
 function sharedMerge(S, c, d) {
-  const lf = sharedFlat(S, c), rf = remoteFlat(d), lm = {}
+  const a = areaOfCal(S.areas, c), lf = new Map([...sharedFlat(S, c), ...notesFlat(a, a?.notes)]), rf = new Map([...remoteFlat(d), ...notesFlat(a, readNotes(d))]), lm = {}, rm = parseMeta(d?.meta)
   for (const k of [...lf.keys(), ...rf.keys()]) if (meta[k]) lm[k] = meta[k]
-  return merge(lf, lm, rf, parseMeta(d?.meta))
+  return merge(lf, lm, rf, a ? rm : splitMeta(rm)[0])
 }
 export const publishShared = (S, c) => updateCloudDoc(c.code, (d) => {
   if (!S.cals.some((z) => z.code === c.code)) return null
   const r = sharedMerge(S, c, d)
-  if (d && !r.toRemote) return null
+  const a = areaOfCal(S.areas, c)
+  if (d && !r.toRemote && !(a && !d.area)) return null
   const { hubSynced, ...cal } = calToOld(c)
-  return { shareCode: c.code, calendar: d?.calendar || cal, events: [...r.flat.values()], meta: JSON.stringify(r.meta), updatedAt: Date.now() }
+  return { shareCode: c.code, calendar: d?.calendar || cal, events: [...r.flat].filter(([k]) => k.startsWith('t:')).map(([, v]) => v), ...(a ? { area: { id: a.id, n: a.n }, notes: JSON.stringify(flatNotes(r.flat)) } : {}), meta: JSON.stringify(a ? r.meta : { ...splitMeta(parseMeta(d?.meta))[1], ...r.meta }), updatedAt: Date.now() }
 }).catch(() => {})
 // devuelve true si ha cambiado algo aquí
 export function receiveShared(S, c, d) {
   const r = sharedMerge(S, c, d)
   if (!r.toLocal) return false
   const fb = S.roles[0]?.id
-  S.items = S.items.filter((x) => String(x.cal) !== c.id).concat([...r.flat.values()].map((t) => ({ ...fromOld({ ...t, calendarId: c.id }, fb), cal: c.id })))
+  S.items = S.items.filter((x) => String(x.cal) !== c.id).concat([...r.flat].filter(([k]) => k.startsWith('t:')).map(([, t]) => ({ ...fromOld({ ...t, calendarId: c.id }, fb), cal: c.id })))
+  const a = areaOfCal(S.areas, c)
+  if (a) a.notes = takeNotes(a.notes, flatNotes(r.flat))
   flat = flatOf(S) // lo recibido conserva su hora: no es un cambio de aquí
   Object.assign(meta, r.meta)
   return true
